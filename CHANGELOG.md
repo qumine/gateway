@@ -4,6 +4,7 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+- Stable releases now send a short summary to the QuMine Discord releases channel.
 - GitHub release notes group changes by impact, put breaking changes first and link to upgrade guidance and the full comparison.
 
 - Switch between two example hostnames on the [homepage](https://gateway.qumine.io/) to see which Kubernetes Service receives each connection.

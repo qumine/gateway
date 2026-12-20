@@ -116,3 +116,21 @@ helm show chart oci://ghcr.io/qumine/charts/qumine-gateway
 Download the [release assets](https://github.com/qumine/gateway/releases/latest) to an empty directory and check the SHA-256 sums with `shasum -a 256 -c checksums.txt`. Confirm both image platforms and the [registry access instructions](helm.md#registry-access). Test the published chart in a disposable cluster.
 
 If a step failed after publishing an artifact, inspect the registry and release first. Reuse an already built chart when retrying its upload. For a change to the released contents, use a new version and leave previous tags and digests intact.
+
+## Discord announcements
+
+[Discord release announcement](../.github/workflows/discord.yml) runs after
+the approved publication succeeds. It checks that GitHub lists the exact
+tag as published and stable, then sends the first three changelog bullets and
+a link to all notes. Rehearsals and drafts never announce a release.
+
+Set the repository Actions secret `DISCORD_RELEASE_WEBHOOK` to the channel's
+Discord webhook URL without a query string or a `/github` suffix. The optional
+Actions variable `DISCORD_RELEASES_ROLE_ID` is the numeric ID of the opt-in
+role. Only that role can be mentioned, subject to Discord permissions.
+
+For one silent test, run **Discord release announcement** from **Actions**
+on `main`. The card is labeled as a test and never mentions the role. It
+does not create a tag or release. Check the delivery step for confirmation.
+A failed announcement does not invalidate a published release. Check Discord
+before retrying a failed delivery to avoid duplicates.
