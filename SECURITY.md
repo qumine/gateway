@@ -1,8 +1,6 @@
 # Reporting a security concern
 
-Use [GitHub private vulnerability reporting](https://github.com/qumine/gateway/security/advisories/new) for QuMine Gateway once the repository is public. Sign in to GitHub and choose **Report a vulnerability** on the Security tab. Keep reports out of ordinary issues and pull requests.
-
-While the repository is private, the public reporting form is unavailable. Maintainers with security access can create a draft advisory under **Security → Advisories**.
+[Report a vulnerability privately on GitHub](https://github.com/qumine/gateway/security/advisories/new). You can also open the repository’s **Security** tab and choose **Report a vulnerability**. Keep sensitive details out of public issues and pull requests.
 
 ## What to include
 

@@ -49,8 +49,6 @@ Each replica watches Kubernetes for route definitions, backend endpoints and dra
 
 The chart uses one Bedrock replica and Recreate. A restart interrupts active Bedrock sessions. Java-only deployments retain their existing replica support. A separate Java Gateway can scale independently.
 
-For future multi-replica Bedrock, give each replica a directly reachable UDP address. TCP can land on any healthy replica if the one handling the POST advertises only its own UDP address. Drain that address before termination. A shared UDP address would instead require a forwarding layer that maps the first ICE check to the signaling owner, then pins that flow locally. Neither topology is provisioned by this chart.
-
 ## Public acceptance
 
 Use two signed-in clients behind the same NAT. Check two hostnames on the same external port, one native and one cross-play. Verify list entries, concurrent joins, movement in distinct worlds, reconnects, per-world access and a rejected unknown hostname. Check a third Java connection on the cross-play hostname. Repeat after sleep and during drain. Test certificate renewal and inspect the offered UDP address from outside the cluster. A successful list ping alone cannot verify gameplay.

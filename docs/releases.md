@@ -38,10 +38,6 @@ verify_gateway "oci://ghcr.io/qumine/charts/qumine-gateway:$version"
 
 Stop if any check fails. For deployments pinned by digest, verify the same `@sha256:…` reference you intend to deploy. The image attestation covers the multi-platform index. The Helm archive and the registry manifest have distinct digests. Use GitHub CLI for this chart's provenance. Helm's `--verify` requires a separate PGP `.prov` file.
 
-## When the repository goes public
-
-Enable [GitHub private vulnerability reporting](https://docs.github.com/en/code-security/security-advisories/working-with-repository-security-advisories/configuring-private-vulnerability-reporting-for-a-repository) and confirm a non-maintainer can open the [report form](https://github.com/qumine/gateway/security/advisories/new) before announcing the repository. Do not submit a test report. Check maintainer notifications and review who can create or modify release tags and dispatch workflows. Follow the [merge queue rollout](ci.md#enable-the-queue-after-publication) before suppressing post-merge CI.
-
 ## Prepare a version
 
 1. Pick an unused version. Set `version` and `appVersion` in [Chart.yaml](../charts/gateway/Chart.yaml) to the same version without the leading `v`. Keep `appVersion` quoted.
@@ -89,7 +85,7 @@ The Actions run records who dispatched it. This is a manual approval by someone 
 
 Publishing jobs share one concurrency group so two releases cannot update the stable channel simultaneously. Wait for the current publication to finish before approving another. GitHub may replace an older pending job with a newer one.
 
-GoReleaser builds Linux images for amd64 and arm64. The publish job uses GitHub OIDC to attest the exact uploaded files, the image index and the Helm OCI manifest. The release stays in draft until all attestations succeed and the chart pulled back from GHCR matches both the pushed manifest digest and the local archive. Keep release immutability enabled. Once published, use a new version for corrections.
+GoReleaser builds Linux images for amd64 and arm64. The publish job uses GitHub OIDC to attest the exact uploaded files, the image index and the Helm OCI manifest. The release stays in draft until all attestations succeed and the chart pulled back from GHCR matches both the pushed manifest digest and the local archive. Published releases are immutable. Corrections require a new version.
 
 ## Verify delivery
 
@@ -100,6 +96,6 @@ docker buildx imagetools inspect ghcr.io/qumine/gateway:latest
 helm show chart oci://ghcr.io/qumine/charts/qumine-gateway
 ```
 
-Download the [release assets](https://github.com/qumine/gateway/releases/latest) to an empty directory and check the SHA-256 sums with `shasum -a 256 -c checksums.txt`. Confirm both image platforms and the [registry access instructions](helm.md#registry-access). Test an installation in a disposable cluster before announcing availability.
+Download the [release assets](https://github.com/qumine/gateway/releases/latest) to an empty directory and check the SHA-256 sums with `shasum -a 256 -c checksums.txt`. Confirm both image platforms and the [registry access instructions](helm.md#registry-access). Test the published chart in a disposable cluster.
 
 If a step failed after publishing an artifact, inspect the registry and release first. Reuse an already built chart when retrying its upload. For a change to the released contents, use a new version and leave previous tags and digests intact.
