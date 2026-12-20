@@ -105,7 +105,9 @@ helm show crds oci://ghcr.io/qumine/charts/qumine-gateway |
 
 Helm selects the newest stable chart when you omit `--version`. The chart names the image built for that release, so a Pod restart keeps the same version. To repeat an installation, add `--version "$CHART_VERSION"` with the exact chart version. Review the changelog before upgrading an existing installation.
 
-For a disposable test, you can set `--set image.tag=latest --set image.pullPolicy=Always`. Kubernetes checks this tag at container startup. A change in the registry alone does not restart existing Pods.
+Every push to `main` builds the development image `ghcr.io/qumine/gateway:main` for Linux amd64 and arm64. To try it, set `--set image.tag=main --set image.pullPolicy=Always`. Check `/gateway --version` for the source commit.
+
+For a disposable test of the newest stable release, you can set `--set image.tag=latest --set image.pullPolicy=Always`. Kubernetes checks this tag at container startup. A change in the registry alone does not restart existing Pods.
 
 ## Registry access
 
