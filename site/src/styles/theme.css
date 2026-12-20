@@ -1,3 +1,4 @@
+@import "@fontsource-variable/outfit";
 :root {
   --sl-color-accent-low: #272355;
   --sl-color-accent: #8778ff;
@@ -19,9 +20,6 @@
 :root[data-has-hero] {
   --sl-content-width: 70rem;
   --sl-content-pad-x: clamp(1.25rem, 5vw, 4rem);
-}
-:root[data-has-hero] main {
-  background: radial-gradient(ellipse at 77% 30%, var(--sl-color-accent-low), transparent 42%);
 }
 .sl-markdown-content :is(h1,h2,h3) { letter-spacing: -.03em; }
 .sl-markdown-content :is(td,th) { min-width: 8rem; }
