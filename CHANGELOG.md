@@ -36,4 +36,5 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 ### Distribution
 
 - Select versioned `ghcr.io/qumine/gateway` images by default. The Helm chart accepts explicit image overrides and pull Secrets. Quickstarts follow the latest stable chart.
-- Version tags run a packaging rehearsal and Go advisory checks. [Publication](docs/releases.md#publish) requires explicit approval of the tagged commit. The `latest` alias tracks the newest stable release.
+- Release tags require a trusted SSH signature, a packaging rehearsal and Go advisory checks. [Publication](docs/releases.md#publish) requires explicit approval of the tagged commit. The `latest` alias tracks the newest stable release.
+- [Verify release assets and OCI digests](docs/releases.md#verify-a-release) with GitHub CLI. Releases are immutable after publication.
