@@ -4,7 +4,7 @@ Route Minecraft players to ready Kubernetes Service endpoints by hostname. Admin
 
 ## Start with the behavior
 
-Read the [quickstart](README.md#quickstart) and the nearest tests. Check `git status --short` and keep unrelated edits intact. This checkout is its own Go module. Build from its root without requiring a sibling repository or a parent Go workspace.
+Read the [quickstart](docs/quickstart.md) and the nearest tests. Check `git status --short` and keep unrelated edits intact. This checkout is its own Go module. Build from its root without requiring a sibling repository or a parent Go workspace.
 
 ## Where to work
 
@@ -74,4 +74,4 @@ Follow the [DCO sign-off instructions](CONTRIBUTING.md#dco-sign-off). Only add a
 
 ## Finish
 
-Keep the [chart guide](charts/gateway/README.md), [reference](docs/reference.md) and [Unreleased notes](CHANGELOG.md#unreleased) consistent with changed behavior. Check `git diff --check`. State the client protocol, route and backend readiness. For a routing change, include a case where another hostname or replica must keep working. Report checks that actually ran and anything still unverified.
+Keep the [chart guide](docs/helm.md), [reference](docs/reference.md) and [Unreleased notes](CHANGELOG.md#unreleased) consistent with changed behavior. Check `git diff --check`. State the client protocol, route and backend readiness. For a routing change, include a case where another hostname or replica must keep working. Report checks that actually ran and anything still unverified.

@@ -75,7 +75,7 @@ make gateway-image
 
 The build creates `qumine/gateway:dev`. With kind, use `kind load docker-image qumine/gateway:dev`. With minikube, use `minikube image load qumine/gateway:dev`. Clusters that share your Docker image store can use the image directly.
 
-If needed, install the [two Gateway API definitions](README.md#1-install-the-gateway). This example keeps the listener internal. Continue with [the route](README.md#2-route-your-first-connection).
+If needed, install the [two Gateway API definitions](docs/quickstart.md#1-install-the-gateway). This example keeps the listener internal. Continue with [the route](docs/quickstart.md#2-route-your-first-connection).
 
 ```sh
 helm upgrade --install edge charts/gateway \
@@ -87,7 +87,7 @@ helm upgrade --install edge charts/gateway \
 
 ## Documentation
 
-Edit the guides in `docs/`, the quickstart in [README.md](README.md#quickstart), or the [Helm guide](charts/gateway/README.md). The [GitHub Pages build](site/README.md) imports those files and checks links and anchors. To test a documentation change with Node.js 26, run `cd site && npm ci --ignore-scripts && npm run build`.
+Edit user guides in `docs/`, including the [quickstart](docs/quickstart.md) and [Helm guide](docs/helm.md). The [GitHub Pages build](site/README.md) reads them directly. Keep the two READMEs as entry points to the guides. To test a documentation change with Node.js 26, run `cd site && npm ci --ignore-scripts && npm run build`.
 
 ## Commits and pull request titles
 
@@ -119,6 +119,6 @@ If you forgot the trailer on your own latest commit, use `git commit --amend --n
 
 Keep one behavior change per pull request. Link any related issue, explain the user-visible result and include your verification steps. State the client protocol, route and backend readiness. For a routing change, include a case where another hostname or replica must keep working.
 
-Update [the reference](docs/reference.md) and [chart guide](charts/gateway/README.md) when applicable. Add a short entry under [Unreleased](CHANGELOG.md#unreleased) for user-facing changes. Keep examples free of private data.
+Update [the reference](docs/reference.md) and [chart guide](docs/helm.md) when applicable. Add a short entry under [Unreleased](CHANGELOG.md#unreleased) for user-facing changes. Keep examples free of private data.
 
 CI runs race-enabled tests, formatting and packaging checks, dependency integrity checks and component-specific safeguards. Dependabot proposes dependency updates separately. [Release steps](docs/releases.md) are for maintainers.

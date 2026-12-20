@@ -1,7 +1,16 @@
 import { defineCollection } from 'astro:content';
-import { docsLoader } from '@astrojs/starlight/loaders';
+import { glob, type Loader } from 'astro/loaders';
 import { docsSchema } from '@astrojs/starlight/schema';
+import { loadGuides } from '../guides.mjs';
+
+const gatewayDocs: Loader = {
+  name: 'gateway-docs',
+  async load(context) {
+    await glob({ pattern: 'index.md', base: './src/content/docs' }).load(context);
+    await loadGuides(context);
+  },
+};
 
 export const collections = {
-  docs: defineCollection({ loader: docsLoader(), schema: docsSchema() }),
+  docs: defineCollection({ loader: gatewayDocs, schema: docsSchema() }),
 };

@@ -1,6 +1,6 @@
 # QuMine Gateway reference
 
-[Back to the quickstart](../README.md#quickstart) · [Helm guide](../charts/gateway/README.md) · [Release guide](releases.md)
+[Back to the quickstart](quickstart.md) · [Helm guide](helm.md) · [Release guide](releases.md)
 
 A Kubernetes gateway for Minecraft. It routes Java Edition TCP connections by the hostname in the client's handshake, and Bedrock Edition joins (NetherNet) by the hostname of their HTTP signaling request, relaying their UDP media. An optional Simple Voice Chat listener routes UDP by server-confirmed IDs.
 
@@ -169,7 +169,7 @@ Route parent entries carry `Accepted`, `ResolvedRefs`, `PartiallyInvalid` (only 
 - To serve another Gateway, copy `config/gateway` and change the name, `--gateway` and the label.
 - List every listener port in the Deployment and the Service.
 
-The Deployment uses two replicas and rolling updates for Java. To serve Bedrock from the raw manifests, set one replica, replace the rolling strategy and supply the public IP together. This restarts the gateway and interrupts connections. The address below is an example. For repeat deployments, keep these changes in your deployment overlay or use the [Helm chart](../charts/gateway/README.md#bedrock-and-upgrades). Applying the original manifests again can conflict with the replica and strategy changes.
+The Deployment uses two replicas and rolling updates for Java. To serve Bedrock from the raw manifests, set one replica, replace the rolling strategy and supply the public IP together. This restarts the gateway and interrupts connections. The address below is an example. For repeat deployments, keep these changes in your deployment overlay or use the [Helm chart](helm.md#bedrock-and-upgrades). Applying the original manifests again can conflict with the replica and strategy changes.
 
 ```sh
 kubectl -n qumine-system patch deploy qumine-gateway-minecraft --type=json \
@@ -190,7 +190,7 @@ kubectl -n qumine-system patch deploy qumine-gateway-minecraft --type=json \
 | `--leader-elect` (+ `-lease-duration`, `-renew-deadline`, `-retry-period`) | true (15s, 10s, 2s) | Status writer election. When enabled, lease duration > renew deadline > 1.2 × retry period > 0 |
 | `--handshake-timeout` | 10s | Time to send the handshake, and for unavailable routes to finish the status exchange. Must be positive |
 | `--backend-dial-timeout` | 5s | Per endpoint. Must be positive |
-| `--shutdown-timeout` | 30s | Positive session drain time. Budget the preStop delay (5s by default), the longer of the drain or a 10s pending wake, and 10s for Lease release and final activity writes. Keep at least 45s of Pod grace. [Helm derives this budget](../charts/gateway/README.md#rolling-updates). In raw manifests, adjust `terminationGracePeriodSeconds` when changing either delay. |
+| `--shutdown-timeout` | 30s | Positive session drain time. Budget the preStop delay (5s by default), the longer of the drain or a 10s pending wake, and 10s for Lease release and final activity writes. Keep at least 45s of Pod grace. [Helm derives this budget](helm.md#rolling-updates). In raw manifests, adjust `terminationGracePeriodSeconds` when changing either delay. |
 | `--max-held-connections` | 1000 | Joining players one replica holds at once (routes with `unavailable.holdTimeout`). Must be positive |
 | `--bedrock-advertise-addresses` | (none) | Comma-separated IPs Bedrock clients reach the gateway's Bedrock listeners at (the LoadBalancer IPs), named as ICE candidates in join answers, so not hostnames. At most 16 unicast addresses without zones, each once. Empty, Bedrock listeners are not accepted (`UnsupportedAddress`). A later occurrence replaces the whole list, so args patched in after the command's empty value win |
 | `--bedrock-wake-policy` | OnJoin | `OnJoin` wakes on POST. `OnDiscovery` also wakes on GET. `Disabled` suppresses all Bedrock wakes. |

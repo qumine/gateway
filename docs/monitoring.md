@@ -12,10 +12,10 @@ curl -fsS http://localhost:8080/metrics | grep '^qumine_gateway_'
 
 ## Shared cluster access
 
-If your network plugin enforces Kubernetes NetworkPolicy, adapt the [optional ingress policy](../config/samples/monitoring-policy.yaml) before applying it. It selects all Gateway Pods in `qumine-system` for either installation method. It allows traffic to the named Java, Bedrock and voice ports and permits metrics from Pods labeled `qumine.io/scrape=true` in the `monitoring` namespace. Both selectors must match. Set that label on your collector's Pod template or replace it with its existing labels.
+If your network plugin enforces Kubernetes NetworkPolicy, download the [optional ingress policy](../config/samples/monitoring-policy.yaml) as `monitoring-policy.yaml` and adapt it before applying it. It selects all Gateway Pods in `qumine-system` for either installation method. It allows traffic to the named Java, Bedrock and voice ports and permits metrics from Pods labeled `qumine.io/scrape=true` in the `monitoring` namespace. Both selectors must match. Set that label on your collector's Pod template or replace it with its existing labels.
 
 ```sh
-kubectl apply -f config/samples/monitoring-policy.yaml
+kubectl apply -f monitoring-policy.yaml
 ```
 
 The example assumes probes come from the Pod's own node. If your platform uses another probe source, allow that source on the named `probes` port. Review other policies selecting these Pods because their allowances combine. Verify readiness, game traffic and a successful collector scrape, then confirm an unrelated Pod cannot scrape the same address. Without a collector, disable the endpoint with `--metrics-bind-address=0`.

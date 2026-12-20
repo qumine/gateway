@@ -13,7 +13,7 @@ body:
   attributes:
     label: Page and section
     description: Link to the page or give the file path and heading.
-    placeholder: README.md, Quickstart
+    placeholder: docs/quickstart.md, Install the gateway
   validations:
     required: true
 - type: textarea

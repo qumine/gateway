@@ -1,6 +1,6 @@
 # Routing Bedrock by hostname
 
-QuMine Gateway uses [NetherNet](https://mojang.github.io/bedrock-protocol-docs/guides/nether-net-onboarding-guide/). Point the DNS names at the Gateway. Expose **TCP and UDP 19132** on the same address and [enable the listener](../charts/gateway/README.md#bedrock-and-upgrades). Legacy RakNet discovery has no hostname and cannot select a world this way.
+QuMine Gateway uses [NetherNet](https://mojang.github.io/bedrock-protocol-docs/guides/nether-net-onboarding-guide/). Point the DNS names at the Gateway. Expose **TCP and UDP 19132** on the same address and [enable the listener](helm.md#bedrock-and-upgrades). Legacy RakNet discovery has no hostname and cannot select a world this way.
 
 The server list uses `GET /v1/join`. The player then joins with `POST /v1/join/{networkId}`. Both requests select a route by HTTP Host. With HTTPS enabled, TLS SNI must agree. The gateway substitutes its reachable UDP address in the SDP answer and binds the first matching STUN check to the selected backend. The backend handles authentication. The relay preserves the DTLS fingerprints and forwards encrypted gameplay.
 

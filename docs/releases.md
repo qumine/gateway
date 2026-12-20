@@ -45,7 +45,7 @@ Enable [GitHub private vulnerability reporting](https://docs.github.com/en/code-
 ## Prepare a version
 
 1. Pick an unused version. Set `version` and `appVersion` in [Chart.yaml](../charts/gateway/Chart.yaml) to the same version without the leading `v`. Keep `appVersion` quoted.
-2. Smoke-test the [quickstart](../README.md#quickstart) and [chart guide](../charts/gateway/README.md). Move the relevant [Unreleased](../CHANGELOG.md#unreleased) entries under a dated version heading. Leave a new Unreleased section at the top.
+2. Smoke-test the [quickstart](quickstart.md) and [chart guide](helm.md). Move the relevant [Unreleased](../CHANGELOG.md#unreleased) entries under a dated version heading. Leave a new Unreleased section at the top.
 3. Run the [contributor checks](../CONTRIBUTING.md#test-your-changes). Review the chart in `bin/` and confirm that the default image matches the release.
 4. Merge the changes into `main`. Check the commit and passing CI before creating a tag.
 
@@ -100,6 +100,6 @@ docker buildx imagetools inspect ghcr.io/qumine/gateway:latest
 helm show chart oci://ghcr.io/qumine/charts/qumine-gateway
 ```
 
-Download the [release assets](https://github.com/qumine/gateway/releases/latest) to an empty directory and check the SHA-256 sums with `shasum -a 256 -c checksums.txt`. Confirm both image platforms and the [registry access instructions](../charts/gateway/README.md#registry-access). Test an installation in a disposable cluster before announcing availability.
+Download the [release assets](https://github.com/qumine/gateway/releases/latest) to an empty directory and check the SHA-256 sums with `shasum -a 256 -c checksums.txt`. Confirm both image platforms and the [registry access instructions](helm.md#registry-access). Test an installation in a disposable cluster before announcing availability.
 
 If a step failed after publishing an artifact, inspect the registry and release first. Reuse an already built chart when retrying its upload. For a change to the released contents, use a new version and leave previous tags and digests intact.
