@@ -1,6 +1,38 @@
 # Releasing QuMine Gateway
 
-The [release workflow](../.github/workflows/release.yml) rehearses stable tags of the form `vMAJOR.MINOR.PATCH`. Publication requires a separate manual run on the tag with the reviewed commit SHA. Publishing changes package contents and does not deploy to Kubernetes.
+The [release workflow](../.github/workflows/release.yml) rehearses SSH-signed tags of the form `vMAJOR.MINOR.PATCH`. Publication requires a separate manual run on the tag with the reviewed commit SHA. Publishing changes package contents and does not deploy to Kubernetes.
+
+## Verify a release
+
+Use a current GitHub CLI and an empty directory. Replace the example tag with the version you want. GitHub's [immutable release attestation](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases) covers the tag, commit and uploaded release files.
+
+```sh
+repo=qumine/gateway
+tag=v0.1.0
+version=${tag#v}
+gh release verify "$tag" -R "$repo"
+gh release download "$tag" -R "$repo"
+gh release verify-asset "$tag" checksums.txt -R "$repo"
+shasum -a 256 -c checksums.txt
+```
+
+Verify build provenance separately with [GitHub artifact attestations](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations). Sign in to GHCR for OCI verification. These checks require the Gateway repository, its release workflow and the exact tag. For a known commit, also pass `--source-digest` with its full SHA.
+
+```sh
+verify_gateway() {
+  gh attestation verify "$1" -R "$repo" \
+    --signer-workflow "$repo/.github/workflows/release.yml" \
+    --source-ref "refs/tags/$tag"
+}
+verify_gateway checksums.txt
+verify_gateway qumine-crds.yaml
+verify_gateway qumine-install.yaml
+verify_gateway "qumine-gateway-$version.tgz"
+verify_gateway "oci://ghcr.io/qumine/gateway:$version"
+verify_gateway "oci://ghcr.io/qumine/charts/qumine-gateway:$version"
+```
+
+Stop if any check fails. For deployments pinned by digest, verify the same `@sha256:…` reference you intend to deploy. The image attestation covers the multi-platform index. The Helm archive and the registry manifest have distinct digests. Use GitHub CLI for this chart's provenance. Helm's `--verify` requires a separate PGP `.prov` file.
 
 ## When the repository goes public
 
@@ -19,19 +51,33 @@ Use `make release-snapshot` with Docker, Buildx, jq and shasum in a clean checko
 
 To rehearse in GitHub Actions before tagging, run `gh workflow run release.yml --ref main` without an approval input. The rehearsal also checks the Linux amd64 and arm64 binaries against the Go advisory database using pinned govulncheck. The release maintainer must resolve reported advisories and repeat the rehearsal. If the advisory service is unavailable, retry when it recovers. A failed check blocks publication.
 
+## Trusted signers
+
+Repository admins maintain the Actions **variable** `RELEASE_SIGNERS` outside the checkout. Use one OpenSSH allowed-signers entry per line, for example `maintainer namespaces="git" ssh-ed25519 PUBLIC_KEY_BASE64`. Replace the principal and public key with the verified signer's details. Confirm the fingerprint independently before adding a key. Keep private keys in the maintainer's local SSH signer. Register the public key as a [GitHub signing key](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification) for the Verified badge.
+
+For rotation, add the replacement public key, verify a signed tag with it in a disposable repository and then remove the old key. Remove a compromised key immediately. An empty list blocks tagged runs. Run `bash hack/check-release-test.sh` for the offline acceptance and rejection cases.
+
 ## Publish
 
-From the reviewed checkout, push only the version tag. This starts read-only checks and a rehearsal. Release signing and signer verification are disabled.
+From the reviewed checkout, configure Git for SSH signing and your local signing agent. Create a signed annotated tag, verify it locally using the repository's public allowlist, then push only that tag. This starts read-only checks and a rehearsal.
 
 ```sh
-version=$(awk '$1 == "version:" {print $2}' charts/gateway/Chart.yaml)
-git tag --no-sign -a "v$version" -m "QuMine Gateway $version"
-git push origin "refs/tags/v$version"
+(
+  set -eu
+  version=$(awk '$1 == "version:" {print $2}' charts/gateway/Chart.yaml)
+  signers=$(mktemp)
+  trap 'rm -f "$signers"' EXIT
+  gh variable get RELEASE_SIGNERS -R qumine/gateway > "$signers"
+  git -c gpg.format=ssh tag -s "v$version" -m "QuMine Gateway $version"
+  git -c gpg.ssh.allowedSignersFile="$signers" verify-tag "v$version"
+  git push origin "refs/tags/v$version"
+)
 ```
 
 After the tag rehearsal passes, a release maintainer approves publication by dispatching **Release** on that tag. Compare the full commit SHA from the reviewed checkout with the passing run. From that same checkout, run the following command only when ready to publish.
 
 ```sh
+version=$(awk '$1 == "version:" {print $2}' charts/gateway/Chart.yaml)
 gh workflow run release.yml --ref "v$version" -f approved_commit="$(git rev-parse HEAD)"
 ```
 
@@ -39,7 +85,7 @@ The Actions run records who dispatched it. This is a manual approval by someone 
 
 Publishing jobs share one concurrency group so two releases cannot update the stable channel simultaneously. Wait for the current publication to finish before approving another. GitHub may replace an older pending job with a newer one.
 
-The release workflow uses GoReleaser to build Linux images for amd64 and arm64. It attaches the chart, `qumine-crds.yaml`, `qumine-install.yaml` and `checksums.txt` to the GitHub release. The release stays in draft until the workflow pushes the Helm package to GitHub Container Registry, pulls it back and verifies that the downloaded archive matches the original byte for byte.
+GoReleaser builds Linux images for amd64 and arm64. The publish job uses GitHub OIDC to attest the exact uploaded files, the image index and the Helm OCI manifest. The release stays in draft until all attestations succeed and the chart pulled back from GHCR matches both the pushed manifest digest and the local archive. Keep release immutability enabled. Once published, use a new version for corrections.
 
 ## Verify delivery
 

@@ -90,14 +90,16 @@ release-snapshot: goreleaser chart ## What a release builds, into dist/. Nothing
 	bin/goreleaser release --snapshot --clean
 	$(MAKE) verify-snapshot
 
-.PHONY: verify-snapshot
-verify-snapshot:
+.PHONY: verify-release-files verify-snapshot
+verify-release-files:
 	@set -eu; version=$$(awk '/^version:/ {print $$2}' $(CHART)/Chart.yaml); \
 		for file in bin/release/qumine-crds.yaml bin/release/qumine-install.yaml "bin/qumine-gateway-$$version.tgz"; do \
 			awk '{print $$2}' dist/checksums.txt | grep -Fx "$${file##*/}" >/dev/null; \
 			cp "$$file" dist/; \
 		done
 	cd dist && shasum -a 256 -c checksums.txt
+
+verify-snapshot: verify-release-files
 	@set -eu; version=$$(jq -er .version dist/metadata.json); \
 		for arch in amd64 arm64; do \
 			image="ghcr.io/qumine/gateway:$$version-$$arch"; \

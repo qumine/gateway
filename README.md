@@ -96,6 +96,7 @@ Leave the terminal open. In a **Minecraft Java Edition** client that matches you
 - [Enable Bedrock](charts/gateway/README.md#bedrock-and-upgrades) for [native Bedrock or Java cross-play](docs/bedrock.md) with one Gateway replica.
 - [Pair with QuMine Operator](https://github.com/qumine/operator/blob/main/charts/operator/README.md#pair-with-qumine-gateway) to create routes automatically and [hold Java players during startup](docs/hold.md).
 - [Monitor Gateway](docs/monitoring.md) with Prometheus or VictoriaMetrics and inspect structured logs.
+- [Verify release signatures](docs/releases.md#verify-a-release) for the image, chart and Kubernetes manifests.
 - [Check routing rules](docs/reference.md#routing) for wildcard hostnames, conflicts and backend selection.
 
 [Full reference](docs/reference.md) · [Chart values](charts/gateway/values.yaml) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md)
