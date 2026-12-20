@@ -1,0 +1,54 @@
+---
+import Worlds from './Worlds.astro';
+const { hero } = Astro.locals.starlightRoute.entry.data;
+const docs = '/docs/';
+const sections = [
+  ['Set up', [['Install with Helm', 'helm'], ['Route multiple servers', 'routing'], ['Configure chart values', 'values']]],
+  ['Connect players', [['Java wake and transfer', 'hold'], ['Bedrock and cross-play', 'bedrock'], ['Simple Voice Chat', 'voice']]],
+  ['Operate', [['Logs and metrics', 'monitoring'], ['Troubleshoot a connection', 'troubleshooting'], ['Read the changelog', 'changelog']]],
+] as const;
+---
+<section class="intro">
+  <div>
+    <p class="eyebrow">Minecraft on Kubernetes</p>
+    <h1 id="_top" data-page-title>One IP.<br/><span>Many worlds.</span></h1>
+    <p class="tagline">{hero?.tagline}</p>
+    <div class="start">
+      <a href={docs}>Read the docs <span aria-hidden="true">→</span></a>
+      <a href={docs+'reference/'}>Gateway reference</a>
+    </div>
+  </div>
+  <Worlds />
+</section>
+<nav aria-label="Documentation topics">
+  {sections.map(([title, links]) => (
+    <div>
+      <h2>{title}</h2>
+      {links.map(([label,slug]) => <a href={docs+slug+'/'}>{label}<span aria-hidden="true">→</span></a>)}
+    </div>
+  ))}
+</nav>
+<style>
+  .intro { display:grid; grid-template-columns: 1fr 1fr; gap: 2.5rem; align-items:center; padding: clamp(2rem,5vw,5rem) 0; }
+  .eyebrow { color:var(--sl-color-text-accent); font-size:.8rem; font-weight:700; text-transform:uppercase; letter-spacing:.12em; }
+  h1 { margin: 1rem 0; font-size:clamp(3rem,5.8vw,4.9rem); letter-spacing:-.065em; line-height:1.04; }
+  h1 span { color:var(--sl-color-text-accent); }
+  .tagline { max-width: 38ch; font-size:clamp(1rem,1.5vw,1.18rem); line-height:1.6; }
+  a { text-decoration:none; }
+  .start { display:flex; margin-top:1.8rem; gap:.9rem 1.4rem; align-items:center; flex-wrap:wrap; }
+  .start a { font-weight:650; font-size:1rem; }
+  .start a:first-child { background:var(--sl-color-text-accent); color:var(--sl-color-black); padding:.72rem 1.2rem; border-radius:.6rem; display:inline-flex; gap:1rem; }
+  .start a:first-child:hover { filter:brightness(1.1); }
+  .start a:last-child:hover { text-decoration:underline; }
+  nav { display:grid; grid-template-columns:repeat(3,1fr); gap: 2rem 3.5rem; border-top:1px solid var(--sl-color-gray-5); padding:2rem 0; }
+  h2 { font-size:1.17rem; letter-spacing:-.025em; margin-bottom:.75rem; }
+  nav a { display:flex; align-items:center; justify-content:space-between; color:var(--sl-color-gray-2); font-size:.96rem; padding:.42rem 0; }
+  nav span { color:var(--sl-color-text-accent); }
+  nav a:hover { color:var(--sl-color-text-accent); text-decoration:underline; }
+  @media(max-width:50rem) {
+    .intro { grid-template-columns:1fr; gap:2rem; }
+    .intro :global(svg) { max-width:26rem; margin:auto; }
+    nav { grid-template-columns:1fr; }
+    nav a { padding:.6rem 0; }
+  }
+</style>

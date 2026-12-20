@@ -1,0 +1,51 @@
+{{- if and .Values.bedrock.enabled (or (ne (int .Values.replicaCount) 1) (empty .Values.bedrock.advertiseAddresses)) }}
+{{- fail "Bedrock requires replicaCount=1 and bedrock.advertiseAddresses" }}
+{{- end }}
+{{- if .Values.gateway.createClass }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: {{ .Values.gateway.className }}
+spec:
+  controllerName: gateway.qumine.io/minecraft
+---
+{{- end }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: {{ .Values.gateway.name }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  gatewayClassName: {{ .Values.gateway.className }}
+  listeners:
+  - name: java
+    protocol: gateway.qumine.io/Minecraft
+    port: {{ .Values.gateway.javaPort }}
+    allowedRoutes:
+      namespaces: {{- toYaml .Values.gateway.allowedNamespaces | nindent 8 }}
+      kinds:
+      - group: gateway.qumine.io
+        kind: MinecraftRoute
+  {{- if .Values.voiceChat.enabled }}
+  {{- if or (lt (int .Values.voiceChat.port) 1024) (gt (int .Values.voiceChat.port) 65535) (eq (int .Values.voiceChat.port) (int .Values.gateway.javaPort)) (and .Values.bedrock.enabled (eq (int .Values.voiceChat.port) 19132)) }}
+  {{- fail "Choose a distinct voiceChat.port from 1024 through 65535" }}
+  {{- end }}
+  - name: voice
+    protocol: gateway.qumine.io/SimpleVoiceChat
+    port: {{ .Values.voiceChat.port }}
+    allowedRoutes:
+      namespaces: {{- toYaml .Values.gateway.allowedNamespaces | nindent 8 }}
+      kinds:
+      - group: gateway.qumine.io
+        kind: MinecraftRoute
+  {{- end }}
+  {{- if .Values.bedrock.enabled }}
+  - name: bedrock
+    protocol: gateway.qumine.io/Bedrock
+    port: 19132
+    allowedRoutes:
+      namespaces: {{- toYaml .Values.gateway.allowedNamespaces | nindent 8 }}
+      kinds:
+      - group: gateway.qumine.io
+        kind: MinecraftRoute
+  {{- end }}

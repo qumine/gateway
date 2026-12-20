@@ -1,0 +1,9 @@
+# The gateway for one Gateway (qumine-system/minecraft). For another
+# Gateway, copy gateway/ and change the name, the --gateway flag and the
+# gateway.networking.k8s.io/gateway-name label.
+resources:
+- namespace.yaml
+- rbac/role.yaml
+- rbac/bindings.yaml
+- gateway/deployment.yaml
+- gateway/service.yaml

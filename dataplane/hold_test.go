@@ -1,0 +1,335 @@
+package dataplane
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"net/netip"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/qumine/gateway/mctest"
+	"github.com/qumine/gateway/minecraft"
+	"github.com/qumine/gateway/routing"
+)
+
+// holding returns a route binding that asks for holds and has no ready
+// endpoint.
+func holding(name string, timeout time.Duration) *routing.Binding {
+	b := binding(name, false)
+	b.Unavailable.HoldTimeout = &metav1.Duration{Duration: timeout}
+	return b
+}
+
+type heldResult struct {
+	res mctest.HeldJoin
+	err error
+}
+
+func joinHeld(c net.Conn, host string, port uint16, protocol int32) <-chan heldResult {
+	ch := make(chan heldResult, 1)
+	go func() {
+		res, err := mctest.JoinHeld(c, host, port, protocol)
+		ch <- heldResult{res, err}
+	}()
+	return ch
+}
+
+func TestHoldTransfersOnceTheBackendIsReady(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		hooks := &fakeHooks{}
+		r := &fakeRouter{b: map[string]*routing.Binding{"play.example.com": holding("srv", time.Minute)}}
+		j := NewJava(r, JavaOptions{Dial: new(mctest.Backend).Dial, Hooks: hooks, Log: slog.New(slog.DiscardHandler)})
+
+		// Exercise the earliest transfer-capable client, before packet reports.
+		done := joinHeld(connect(t.Context(), t, j), "Play.Example.com.\x00FML3\x00", 25570, 766)
+		synctest.Sleep(25 * time.Second)
+		if n := j.held.Load(); n != 1 {
+			t.Fatalf("held = %d, want 1", n)
+		}
+		ready := holding("srv", time.Minute)
+		ready.Backend.Endpoints = []netip.AddrPort{endpoint}
+		r.set("play.example.com", ready)
+
+		got := <-done
+		if got.err != nil {
+			t.Fatal(got.err)
+		}
+		// Keep-alives at 10s and 20s; the transfer at the first check after
+		// the backend became ready, to the address from the handshake.
+		if got.res.Host != "play.example.com" || got.res.Port != 25570 || got.res.KeepAlives != 2 ||
+			got.res.Held != 25*time.Second+holdPoll {
+			t.Errorf("held join = %+v, want a transfer to play.example.com:25570 after 25.5s and two keep-alives", got.res)
+		}
+		synctest.Wait()
+		if n := j.held.Load(); n != 0 {
+			t.Errorf("held = %d after the transfer", n)
+		}
+		if w, _, _ := hooks.get(); w != 1 {
+			t.Errorf("wake requests = %d, want 1", w)
+		}
+	})
+}
+
+// TestHoldWhileProbing checks that a slow test dial to the backend neither
+// stops the keep-alives nor outlasts the hold timeout.
+func TestHoldWhileProbing(t *testing.T) {
+	for _, c := range []struct {
+		name               string
+		holdTimeout, probe time.Duration
+		transfer           bool
+	}{
+		{"the probe outlasts the hold", time.Second, 3 * time.Second, false},
+		{"keep-alives during the probe", time.Minute, 25 * time.Second, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := &fakeRouter{b: map[string]*routing.Binding{"play.example.com": holding("srv", c.holdTimeout)}}
+				r.b["play.example.com"].Drain = true
+				j := NewJava(r, JavaOptions{Hooks: &fakeHooks{}, DialTimeout: time.Minute, Log: slog.New(slog.DiscardHandler),
+					Dial: func(ctx context.Context, _ string) (net.Conn, error) {
+						select {
+						case <-time.After(c.probe):
+							conn, peer := net.Pipe()
+							_ = peer.Close()
+							return conn, nil
+						case <-ctx.Done():
+							return nil, ctx.Err()
+						}
+					}})
+				done := joinHeld(connect(t.Context(), t, j), "play.example.com", 25565, 777)
+				synctest.Wait()
+				ready := holding("srv", c.holdTimeout)
+				ready.Backend.Endpoints = []netip.AddrPort{endpoint}
+				r.set("play.example.com", ready)
+
+				got := <-done
+				switch {
+				case got.err != nil:
+					t.Fatal(got.err)
+				case !c.transfer && (got.res.Host != "" || got.res.Held != c.holdTimeout):
+					t.Errorf("held join = %+v; want the disconnect at the hold timeout (%v)", got.res, c.holdTimeout)
+				case c.transfer && (got.res.Host == "" || got.res.KeepAlives != 2):
+					t.Errorf("held join = %+v; want a transfer after keep-alives at 10s and 20s", got.res)
+				}
+			})
+		})
+	}
+}
+
+// TestHoldProbesTheCurrentEndpoint checks that a test dial that succeeds on
+// an endpoint a rollout replaced meanwhile does not transfer the client.
+func TestHoldProbesTheCurrentEndpoint(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &fakeRouter{b: map[string]*routing.Binding{"play.example.com": holding("srv", time.Minute)}}
+		replaced := holding("srv", time.Minute)
+		replaced.Backend.Endpoints = []netip.AddrPort{netip.MustParseAddrPort("10.0.0.9:25565")}
+		j := NewJava(r, JavaOptions{Hooks: &fakeHooks{}, Log: slog.New(slog.DiscardHandler), Dial: func(ctx context.Context, address string) (net.Conn, error) {
+			if address != endpoint.String() {
+				return nil, errors.New("connection refused")
+			}
+			r.set("play.example.com", replaced)
+			return new(mctest.Backend).Dial(ctx, address)
+		}})
+		done := joinHeld(connect(t.Context(), t, j), "play.example.com", 25565, 777)
+		synctest.Wait()
+		ready := holding("srv", time.Minute)
+		ready.Backend.Endpoints = []netip.AddrPort{endpoint}
+		r.set("play.example.com", ready)
+		if got := <-done; got.err != nil || got.res.Host != "" || got.res.Held != time.Minute {
+			t.Errorf("held join = %+v, %v; want the disconnect at the hold timeout", got.res, got.err)
+		}
+	})
+}
+
+func TestHoldEnds(t *testing.T) {
+	refusing := holding("srv", time.Minute)
+	refusing.Backend.Endpoints = []netip.AddrPort{endpoint}
+	// Routes whose endpoint takes connections.
+	up := netip.MustParseAddrPort("10.0.0.2:25565")
+	offlineUp := binding("srv", true)
+	offlineUp.Unavailable.DisconnectMessage = "This server is offline."
+	offlineUp.Backend.Endpoints = []netip.AddrPort{up}
+	recreated := holding("srv", time.Minute)
+	recreated.Route.UID = "uid-recreated"
+	recreated.Unavailable.DisconnectMessage = "Recreated."
+	recreated.Backend.Endpoints = []netip.AddrPort{up}
+	updated := holding("srv", time.Minute)
+	updated.Unavailable.DisconnectMessage = "Updated."
+	for _, c := range []struct {
+		name  string
+		start *routing.Binding
+		// then replaces the route once the client is held.
+		then       func(r *fakeRouter)
+		disconnect string
+		after      time.Duration
+	}{
+		{"timeout", holding("srv", time.Minute), nil, "Starting.\nTry again soon.", time.Minute},
+		// A ready endpoint that refuses connections would send the client
+		// around in circles.
+		{"the endpoint refuses connections", refusing, nil, "Starting.\nTry again soon.", time.Minute},
+		{"the route disappears after a check saw a new message", holding("srv", time.Minute),
+			func(r *fakeRouter) {
+				r.set("play.example.com", updated)
+				synctest.Sleep(holdPoll)
+				r.set("play.example.com", nil)
+			}, "Updated.", 2 * holdPoll},
+		{"the route stops holding as it becomes available", holding("srv", time.Minute),
+			func(r *fakeRouter) { r.set("play.example.com", offlineUp) }, "This server is offline.", holdPoll},
+		{"the route is recreated, available", holding("srv", time.Minute),
+			func(r *fakeRouter) { r.set("play.example.com", recreated) }, "Recreated.", holdPoll},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := &fakeRouter{b: map[string]*routing.Binding{"play.example.com": c.start}}
+				j := NewJava(r, JavaOptions{Hooks: &fakeHooks{}, Log: slog.New(slog.DiscardHandler),
+					Dial: func(ctx context.Context, address string) (net.Conn, error) {
+						if address == up.String() {
+							return new(mctest.Backend).Dial(ctx, address)
+						}
+						return nil, errors.New("connection refused")
+					}})
+				done := joinHeld(connect(t.Context(), t, j), "play.example.com", 25565, 777)
+				synctest.Wait()
+				if c.then != nil {
+					c.then(r)
+				}
+				got := <-done
+				if got.err != nil || got.res.Host != "" || got.res.Disconnect != c.disconnect || got.res.Held != c.after {
+					t.Errorf("held join = %+v, %v; want the disconnect %q after %v", got.res, got.err, c.disconnect, c.after)
+				}
+			})
+		})
+	}
+	t.Run("the client leaves", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			j := NewJava(&fakeRouter{b: map[string]*routing.Binding{"play.example.com": holding("srv", time.Minute)}},
+				JavaOptions{Hooks: &fakeHooks{}, Log: slog.New(slog.DiscardHandler)})
+			c := connect(t.Context(), t, j)
+			done := joinHeld(c, "play.example.com", 25565, 777)
+			synctest.Wait()
+			if n := j.held.Load(); n != 1 {
+				t.Fatalf("held = %d, want 1", n)
+			}
+			_ = c.Close()
+			<-done
+			synctest.Wait()
+			if n := j.held.Load(); n != 0 {
+				t.Errorf("held = %d after the client left", n)
+			}
+		})
+	})
+}
+
+// loginAnswer joins with a protocol version and returns the ID of the
+// gateway's first login packet.
+func loginAnswer(t *testing.T, c net.Conn, host string, protocol int32) byte {
+	t.Helper()
+	go func() {
+		_, _ = c.Write(append(mctest.Handshake(host, protocol, minecraft.IntentLogin), mctest.LoginStart("Steve", [16]byte{})...))
+	}()
+	_, payload, err := minecraft.ReadFrame(bufio.NewReader(c), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return payload[0]
+}
+
+func TestHoldOnlyWhatCanBeHeld(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &fakeRouter{b: map[string]*routing.Binding{
+			"hold.example.com": holding("hold", time.Minute), "plain.example.com": binding("plain", false),
+		}}
+		hooks := &fakeHooks{}
+		j := NewJava(r, JavaOptions{Hooks: hooks, MaxHeld: 1, Dial: new(mctest.Backend).Dial, Log: slog.New(slog.DiscardHandler)})
+		for _, tc := range []struct {
+			host     string
+			protocol int32
+			why      string
+		}{
+			{"hold.example.com", 765, "1.20.3/1.20.4 have no transfers"},
+			{"hold.example.com?_id=room", 0x40000001, "unknown protocol"},
+			{"hold.example.com?bad=%ZZ", 778, "malformed transfer properties"},
+			{"plain.example.com", 777, "the route does not ask for holds"},
+		} {
+			before, _, _ := hooks.get()
+			if id := loginAnswer(t, connect(t.Context(), t, j), tc.host, tc.protocol); id != 0x00 {
+				t.Errorf("%s: login answer 0x%02x, want a Login Disconnect", tc.why, id)
+			}
+			if after, _, _ := hooks.get(); after != before+1 {
+				t.Errorf("%s: expected one wake on the fallback path", tc.why)
+			}
+		}
+		if j.held.Load() != 0 {
+			t.Fatal("nothing may be held")
+		}
+
+		done := joinHeld(connect(t.Context(), t, j), "hold.example.com", 25565, 777)
+		synctest.Wait()
+		if got, err := mctest.JoinHeld(connect(t.Context(), t, j), "hold.example.com", 25565, 777); err != nil || !got.LoginDisconnect {
+			t.Errorf("over the limit: %+v, %v; want a Login Disconnect", got, err)
+		}
+		ready := holding("hold", time.Minute)
+		ready.Backend.Endpoints = []netip.AddrPort{endpoint}
+		r.set("hold.example.com", ready)
+		if got := <-done; got.err != nil || got.res.Host != "hold.example.com" {
+			t.Errorf("held join = %+v, %v", got.res, got.err)
+		}
+	})
+}
+
+// TestHoldTransfersOnShutdown checks that held clients move to another
+// replica at once when this one stops: on shutdown, and when it stops
+// serving because its Lease lapsed.
+func TestHoldTransfersOnShutdown(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		stop  func(cancel context.CancelFunc, r *fakeRouter)
+		after time.Duration
+	}{
+		{"shutdown", func(cancel context.CancelFunc, _ *fakeRouter) { cancel() }, 0},
+		{"not serving", func(_ context.CancelFunc, r *fakeRouter) { r.mu.Lock(); r.notServing = true; r.mu.Unlock() }, holdPoll},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := &fakeRouter{b: map[string]*routing.Binding{"play.example.com": holding("srv", time.Minute)}}
+				j := NewJava(r, JavaOptions{Hooks: &fakeHooks{}, Log: slog.New(slog.DiscardHandler)})
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				done := joinHeld(connect(ctx, t, j), "play.example.com?_id=room\x00FML3\x00", 25565, 778)
+				synctest.Wait()
+				c.stop(cancel, r)
+				if got := <-done; got.err != nil || got.res.Host != "play.example.com" || got.res.Port != 25565 ||
+					got.res.Properties["_id"] != "room" || got.res.Held != c.after {
+					t.Errorf("held join = %+v, %v; want a transfer after %v", got.res, got.err, c.after)
+				}
+			})
+		})
+	}
+}
+
+func TestHoldIgnoresMalformedLogins(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		j := NewJava(&fakeRouter{b: map[string]*routing.Binding{"play.example.com": holding("srv", time.Minute)}},
+			JavaOptions{Hooks: &fakeHooks{}, Log: slog.New(slog.DiscardHandler)})
+		c := connect(t.Context(), t, j)
+		// A Login Start without the UUID (pre-1.20.2 layout).
+		ls := minecraft.Frame(0x00, minecraft.AppendString(nil, "Steve"))
+		go func() {
+			_, _ = c.Write(append(mctest.Handshake("play.example.com", 777, minecraft.IntentLogin), ls...))
+		}()
+		if b, _ := io.ReadAll(c); len(b) != 0 {
+			t.Errorf("got %d bytes, want the connection closed", len(b))
+		}
+		synctest.Wait()
+		if n := j.held.Load(); n != 0 {
+			t.Errorf("held = %d after a malformed login", n)
+		}
+	})
+}

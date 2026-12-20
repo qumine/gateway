@@ -1,0 +1,43 @@
+image:
+  repository: ghcr.io/qumine/gateway
+  # Defaults to the chart appVersion, matching the GoReleaser image tag.
+  tag: ""
+  pullPolicy: IfNotPresent
+# Existing Kubernetes registry Secrets in the release namespace, e.g. [{name: ghcr-pull}].
+imagePullSecrets: []
+replicaCount: 2
+# Allow the load balancer to withdraw the Pod before SIGTERM. The chart
+# budgets this sleep and the session drain in the Pod grace period.
+preStopSeconds: 5
+extraArgs: []
+# Optional pod discovery metadata. The public game Service never serves metrics.
+podAnnotations: {}
+resources:
+  requests:
+    cpu: 100m
+    memory: 64Mi
+  limits:
+    memory: 512Mi
+gateway:
+  name: minecraft
+  className: qumine-minecraft
+  createClass: true
+  javaPort: 25565
+  # Use Same for a single namespace, or Selector with a namespace selector.
+  allowedNamespaces:
+    from: All
+service:
+  type: LoadBalancer
+  annotations: {}
+# Simple Voice Chat supports more than one Gateway replica.
+voiceChat:
+  enabled: false
+  port: 24454
+# Set replicaCount to 1 and supply the numeric IPs for Bedrock.
+bedrock:
+  enabled: false
+  advertiseAddresses: []
+  # OnDiscovery also wakes on list refreshes. Disabled suppresses both.
+  wakePolicy: OnJoin
+  # Same-namespace TLS secret covering the Bedrock hostnames. Empty serves HTTP.
+  tlsSecretName: ""

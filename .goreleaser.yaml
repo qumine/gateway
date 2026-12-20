@@ -1,0 +1,54 @@
+version: 2
+
+project_name: gateway
+
+before:
+  hooks:
+    - make bundle VERSION={{ .Version }}
+
+# Binaries take their file times from the commit, never the build clock
+# ({{ .Date }}), so a commit always builds the same bytes.
+builds:
+  - id: gateway
+    main: ./cmd/gateway
+    binary: gateway
+    env: [CGO_ENABLED=0]
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: ["-s -w -X main.version={{ .Version }}"]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+# The binaries ship in the images only.
+archives:
+  - formats: [none]
+
+# A snapshot loads one image per platform, its tags suffixed with the
+# architecture; a release pushes one multi-arch image. The release
+# workflow only moves latest after the matching chart is available.
+dockers_v2:
+  - id: gateway
+    ids: [gateway]
+    dockerfile: Dockerfile
+    images: [ghcr.io/qumine/gateway]
+    tags: ["{{ .Version }}", "{{ .ShortCommit }}"]
+    platforms: [linux/amd64, linux/arm64]
+    sbom: true
+
+checksum:
+  name_template: checksums.txt
+  extra_files:
+    - glob: bin/release/qumine-*.yaml
+    - glob: bin/qumine-gateway-*.tgz
+
+# Publication is separate from the read-only CI checks.
+release:
+  github:
+    owner: qumine
+    name: gateway
+  prerelease: auto
+  # The workflow publishes the release once the OCI chart passes a pull check.
+  draft: true
+  extra_files:
+    - glob: bin/release/qumine-*.yaml
+    - glob: bin/qumine-gateway-*.tgz

@@ -1,0 +1,26 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: qumine-gateway-ingress
+  namespace: qumine-system
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: qumine-gateway
+  policyTypes: [Ingress]
+  ingress:
+    # Named game ports follow the Deployment, including optional listeners.
+    - ports:
+        - {port: minecraft, protocol: TCP}
+        - {port: bedrock, protocol: TCP}
+        - {port: bedrock-rtc, protocol: UDP}
+        - {port: voice, protocol: UDP}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              qumine.io/scrape: "true"
+      ports:
+        - {port: metrics, protocol: TCP}

@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  pull_request:
+  merge_group:
+    types: [checks_requested]
+  push:
+    branches: [main]
+  workflow_call:
+    inputs:
+      refresh:
+        type: boolean
+        default: false
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Only suppress the redundant main push after the mandatory queue is
+  # verified. PRs, merge groups, manual runs and release tags always run.
+  quality:
+    if: &run-ci >-
+      github.event_name != 'push' || github.ref != 'refs/heads/main' ||
+      !github.ref_protected || vars.GATEWAY_MERGE_QUEUE != 'true' || inputs.refresh
+    uses: ./.github/workflows/quality.yml
+  tests:
+    name: Kubernetes race tests
+    if: *run-ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        id: go
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: race
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.local/share/kubebuilder-envtest
+          key: race-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum', 'Makefile') }}
+          restore-keys: race-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
+      # On a miss, compile the common Kubernetes dependencies only once.
+      - name: Prime cold race builds with the full Kubernetes 1.36 suite
+        if: steps.race.outputs.cache-hit != 'true'
+        run: make test
+      - name: Run the remaining Kubernetes suites in parallel
+        if: ${{ !cancelled() && steps.race.outcome == 'success' }}
+        env:
+          WARM: ${{ steps.race.outputs.cache-hit }}
+        run: |
+          targets=(test-1.35 test-1.37)
+          if [[ "$WARM" == true ]]; then targets+=(test); fi
+          make -j3 --keep-going "${targets[@]}"

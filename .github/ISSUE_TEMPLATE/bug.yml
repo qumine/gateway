@@ -1,0 +1,64 @@
+name: Bug report
+description: Report an unexpected route, connection failure or wake request.
+labels:
+- bug
+title: '[Bug] '
+body:
+- type: markdown
+  attributes:
+    value: For sensitive reports, use [the private reporting instructions](https://github.com/qumine/gateway/blob/main/SECURITY.md).
+      Keep player IPs, real hostnames, packet captures or Bedrock session data out of issues.
+- type: dropdown
+  id: area
+  attributes:
+    label: Affected area
+    description: Choose the closest match.
+    options:
+    - Java handshake or routing
+    - Bedrock signaling or UDP relay
+    - Sleep, wake or holding players
+    - Gateway API and route status
+    - Helm or installation
+    - Other
+  validations:
+    required: true
+- type: textarea
+  id: environment
+  attributes:
+    label: Versions and setup
+    description: Gateway image tag or digest, chart version, Kubernetes version, Gateway API version, Minecraft
+      edition and client version.
+    placeholder: QuMine Gateway commit, Kubernetes 1.36, Java Edition 26.3, two replicas
+  validations:
+    required: true
+- type: textarea
+  id: steps
+  attributes:
+    label: How to reproduce
+    description: Give numbered steps starting from a clean setup. Include a minimal Gateway listener, MinecraftRoute
+      and backend Service with example hostnames. Say whether DNS, a load balancer or a local port forward
+      is involved.
+  validations:
+    required: true
+- type: textarea
+  id: expected
+  attributes:
+    label: Expected behavior
+    description: What did you expect to see?
+  validations:
+    required: true
+- type: textarea
+  id: observed
+  attributes:
+    label: Actual behavior
+    description: Describe what happened and include any relevant error message.
+  validations:
+    required: true
+- type: textarea
+  id: logs
+  attributes:
+    label: Redacted logs
+    description: Only include the few lines around the problem.
+    render: text
+  validations:
+    required: false

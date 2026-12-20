@@ -1,0 +1,46 @@
+name: Feature request
+description: Describe a problem and the outcome you need.
+labels:
+- enhancement
+title: '[Feature] '
+body:
+- type: markdown
+  attributes:
+    value: For sensitive reports, use [the private reporting instructions](https://github.com/qumine/gateway/blob/main/SECURITY.md).
+      Keep player IPs, real hostnames, packet captures or Bedrock session data out of issues.
+- type: dropdown
+  id: area
+  attributes:
+    label: Area
+    description: Choose the closest match.
+    options:
+    - Java handshake or routing
+    - Bedrock signaling or UDP relay
+    - Sleep, wake or holding players
+    - Gateway API and route status
+    - Helm or installation
+    - Other
+  validations:
+    required: true
+- type: textarea
+  id: goal
+  attributes:
+    label: What are you trying to do?
+    description: Describe who needs this and what prevents it today.
+    placeholder: A player joining an idle server should stay on the loading screen until the backend is ready.
+  validations:
+    required: true
+- type: textarea
+  id: outcome
+  attributes:
+    label: What would success look like?
+    description: Give a concrete example of the behavior you want.
+  validations:
+    required: true
+- type: textarea
+  id: alternatives
+  attributes:
+    label: Workarounds and compatibility
+    description: What have you tried? Which existing behaviors should stay the same?
+  validations:
+    required: false

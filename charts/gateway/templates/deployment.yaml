@@ -1,0 +1,206 @@
+{{- /* The public Service targets game ports. Never point it at the admin HTTP listeners. */ -}}
+{{- $ports := dict "metrics-bind-address" 8080 "health-probe-bind-address" 8081 -}}
+{{- $drain := "30s" -}}
+{{- if not (regexMatch "^[1-9][0-9]{0,8}$" (toString .Values.preStopSeconds)) -}}
+  {{- fail "preStopSeconds must be a positive whole number of seconds" -}}
+{{- end -}}
+{{- $args := .Values.extraArgs -}}
+{{- range $i, $arg := $args -}}
+  {{- $parts := splitn "=" 2 (trimPrefix "-" (trimPrefix "-" (toString $arg))) -}}
+  {{- $flag := $parts._0 -}}
+  {{- if or (hasKey $ports $flag) (eq $flag "shutdown-timeout") -}}
+    {{- $addr := $parts._1 -}}
+    {{- if not (contains "=" (toString $arg)) -}}
+      {{- if ge (add1 $i) (len $args) -}}
+        {{- fail (printf "--%s requires a value" $flag) -}}
+      {{- end -}}
+      {{- $addr = index $args (add1 $i) -}}
+    {{- end -}}
+    {{- if and (eq $flag "metrics-bind-address") (eq $addr "") -}}
+      {{- $addr = ":8080" -}}
+    {{- end -}}
+    {{- if eq $flag "shutdown-timeout" -}}
+      {{- $drain = toString $addr -}}
+    {{- else if and (eq $flag "metrics-bind-address") (eq $addr "0") -}}
+      {{- $_ := set $ports $flag 0 -}}
+    {{- else -}}
+      {{- $port := atoi (trimPrefix ":" (regexFind ":[0-9]+$" (toString $addr))) -}}
+      {{- if or (lt $port 1) (gt $port 65535) -}}
+        {{- fail (printf "--%s requires a fixed numeric TCP port" $flag) -}}
+      {{- end -}}
+      {{- $_ := set $ports $flag $port -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- /* Keep the last flag's value, as Go does. A trailing wake can take
+       10s to fall due while sessions drain. Reserve 5s each for Lease
+       release and the final activity write. */ -}}
+{{- if not (regexMatch "^([0-9]{1,9}[hms])+$" $drain) -}}
+  {{- fail "--shutdown-timeout must use whole h, m or s units (for example 1m30s)" -}}
+{{- end -}}
+{{- $seconds := 0 -}}
+{{- range $part := regexFindAll "[0-9]+[hms]" $drain -1 -}}
+  {{- $unit := get (dict "h" 3600 "m" 60 "s" 1) (regexFind "[hms]" $part) -}}
+  {{- $seconds = add $seconds (mul $unit (atoi (regexFind "[0-9]+" $part))) -}}
+{{- end -}}
+{{- if or (lt (int64 $seconds) 1) (gt (int64 $seconds) 9223372036) -}}
+  {{- fail "--shutdown-timeout must be a positive Go duration" -}}
+{{- end -}}
+{{- $metrics := get $ports "metrics-bind-address" -}}
+{{- $probes := get $ports "health-probe-bind-address" -}}
+{{- if eq $metrics $probes -}}
+  {{- fail "Metrics and health probes must use different ports" -}}
+{{- end -}}
+{{- range $flag, $port := $ports -}}
+  {{- if or (eq $port (int $.Values.gateway.javaPort)) (and $.Values.bedrock.enabled (eq $port 19132)) -}}
+    {{- fail (printf "--%s collides with a public game port (%d)" $flag $port) -}}
+  {{- end -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-gateway
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: qumine-gateway
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: qumine-gateway
+      gateway.networking.k8s.io/gateway-name: {{ .Values.gateway.name | quote }}
+  strategy:
+    {{- if .Values.bedrock.enabled }}
+    type: Recreate
+    {{- else }}
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+    {{- end }}
+  template:
+    metadata:
+      {{- with .Values.podAnnotations }}
+      annotations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        app.kubernetes.io/name: qumine-gateway
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        gateway.networking.k8s.io/gateway-name: {{ .Values.gateway.name | quote }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: qumine-gateway-{{ .Release.Namespace }}-{{ .Release.Name }}
+      terminationGracePeriodSeconds: {{ max 45 (add .Values.preStopSeconds (max $seconds 10) 10) }}
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: qumine-gateway
+            gateway.networking.k8s.io/gateway-name: {{ .Values.gateway.name | quote }}
+      {{- if and .Values.bedrock.enabled .Values.bedrock.tlsSecretName }}
+      volumes:
+      - name: bedrock-tls
+        secret:
+          secretName: {{ .Values.bedrock.tlsSecretName | quote }}
+      {{- end }}
+      containers:
+      - name: gateway
+        image: "{{ .Values.image.repository }}:{{ default .Chart.AppVersion .Values.image.tag }}"
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        command:
+        - /gateway
+        - --gateway={{ .Release.Namespace }}/{{ .Values.gateway.name }}
+        - --shutdown-timeout=30s
+        {{- if .Values.bedrock.enabled }}
+        {{- if not (has .Values.bedrock.wakePolicy (list "OnJoin" "OnDiscovery" "Disabled")) }}
+        {{- fail "bedrock.wakePolicy must be OnJoin, OnDiscovery or Disabled" }}
+        {{- end }}
+        - --bedrock-wake-policy={{ .Values.bedrock.wakePolicy }}
+        - --bedrock-advertise-addresses={{ join "," .Values.bedrock.advertiseAddresses }}
+        {{- end }}
+        {{- if and .Values.bedrock.enabled .Values.bedrock.tlsSecretName }}
+        - --bedrock-tls-dir=/etc/qumine/bedrock-tls
+        volumeMounts:
+        - name: bedrock-tls
+          mountPath: /etc/qumine/bedrock-tls
+          readOnly: true
+        {{- end }}
+        {{- with .Values.extraArgs }}
+        args: {{ toJson . }}
+        {{- end }}
+        env:
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        - name: POD_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        - name: POD_UID
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.uid
+        ports:
+        {{- if .Values.voiceChat.enabled }}
+        - name: voice
+          containerPort: {{ .Values.voiceChat.port }}
+          protocol: UDP
+        {{- end }}
+        - name: minecraft
+          containerPort: {{ .Values.gateway.javaPort }}
+          protocol: TCP
+        {{- if .Values.bedrock.enabled }}
+        - name: bedrock
+          containerPort: 19132
+          protocol: TCP
+        - name: bedrock-rtc
+          containerPort: 19132
+          protocol: UDP
+        {{- end }}
+        {{- if $metrics }}
+        - name: metrics
+          containerPort: {{ $metrics }}
+        {{- end }}
+        - name: probes
+          containerPort: {{ $probes }}
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: probes
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: probes
+          periodSeconds: 5
+          failureThreshold: 1
+        lifecycle:
+          preStop:
+            sleep:
+              seconds: {{ int .Values.preStopSeconds }}
+        resources: {{- toYaml .Values.resources | nindent 10 }}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ .Release.Name }}-gateway
+  namespace: {{ .Release.Namespace }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: qumine-gateway
+      gateway.networking.k8s.io/gateway-name: {{ .Values.gateway.name | quote }}

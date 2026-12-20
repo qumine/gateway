@@ -1,0 +1,4 @@
+{{- $name := printf "qumine-gateway-%s-%s" .Release.Namespace .Release.Name -}}
+{{ .Files.Get "files/role.yaml" | replace "qumine-system" .Release.Namespace | replace "name: qumine-gateway" (printf "name: %s" $name) }}
+---
+{{ .Files.Get "files/bindings.yaml" | replace "qumine-system" .Release.Namespace | replace "name: qumine-gateway" (printf "name: %s" $name) }}

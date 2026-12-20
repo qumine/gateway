@@ -1,0 +1,142 @@
+# kube-apiserver for the envtest suites. Before a release, also run 1.35.x,
+# the oldest supported version, and 1.37.x (see CONTRIBUTING.md).
+ENVTEST_K8S_VERSION ?= 1.36.x
+# How long make fuzz runs each fuzz target.
+FUZZTIME ?= 30s
+
+# The version make *-image stamps into the binaries, and make bundle into the
+# image tags; GoReleaser passes its own.
+VERSION ?= $(shell git describe --tags --always --dirty)
+GORELEASER_VERSION ?= v2.20.6
+
+GATEWAY_IMAGE ?= qumine/gateway:dev
+IMAGE_ARCH ?= $(shell docker version --format '{{.Server.Arch}}')
+GATEWAY ?= qumine-system/minecraft
+
+CHART := charts/gateway
+GENERATED := $(CHART)/crds $(CHART)/files ':(glob)api/gateway/**/zz_generated.*.go' config/rbac/role.yaml
+.PHONY: all generate manifests vet lint test test-compat verify gateway-build gateway-image gateway-run gateway-deploy bundle goreleaser release-snapshot
+all: generate manifests vet test
+generate:
+	go tool controller-gen object:headerFile=api/hack/boilerplate.go.txt paths=./api/gateway/...
+manifests:
+	go tool controller-gen crd paths=./api/gateway/... output:crd:artifacts:config=$(CHART)/crds
+	go tool controller-gen rbac:roleName=qumine-gateway paths=. output:rbac:artifacts:config=config/rbac
+	mkdir -p $(CHART)/files
+	cp config/rbac/*.yaml $(CHART)/files/
+vet:
+	go vet ./...
+
+# The package walk skips hack/voice and files behind build tags.
+lint:
+	@files=$$(git ls-files -z '*.go' | xargs -0 gofmt -l) || exit 1; \
+	if [ -n "$$files" ]; then printf 'Run gofmt on these files:\n%s\n' "$$files"; exit 1; fi
+	golangci-lint run --build-tags=holdreports ./...
+
+# The full suite runs once. Only packages that start a Kubernetes API
+# server need to repeat on the other supported versions.
+TEST_PACKAGES := ./...
+test-compat: TEST_PACKAGES := . ./api/test
+.PHONY: test-1.35 test-1.37
+test-1.35 test-1.37:
+	$(MAKE) test-compat ENVTEST_K8S_VERSION=$(@:test-%=%).x
+
+# Without assets the envtest suites skip, so finding them must succeed first.
+test test-compat:
+	assets="$$(go tool setup-envtest use $(ENVTEST_K8S_VERSION) -p path)" && test -n "$$assets" && \
+		KUBEBUILDER_ASSETS="$$assets" go test -race -count=1 $(TEST_PACKAGES)
+
+verify: generate manifests ## Fail when generated files differ from the committed ones.
+	git diff --exit-code -- $(GENERATED)
+	@untracked="$$(git ls-files --others --exclude-standard -- $(GENERATED))"; \
+		if [ -n "$$untracked" ]; then echo "untracked generated files:"; echo "$$untracked"; exit 1; fi
+
+.PHONY: fuzz
+fuzz:
+	go test -run='^$$' -fuzz='^FuzzParse$$' -fuzztime=$(FUZZTIME) ./minecraft
+	@set -e; for target in FuzzRewriteOffer FuzzRewriteAnswer FuzzBindingUsername; do \
+		go test -run='^$$' -fuzz="^$$target"'$$' -fuzztime=$(FUZZTIME) ./nethernet; \
+	done
+gateway-build:
+	go build -o bin/gateway ./cmd/gateway
+
+gateway-image:
+	arch="$(IMAGE_ARCH)"; test -n "$$arch" || { echo "set IMAGE_ARCH: the Docker daemon's architecture is unknown" >&2; exit 1; }; \
+	CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go build -trimpath -ldflags="-s -w -X main.version=$(VERSION)" -o bin/linux/$$arch/gateway ./cmd/gateway && \
+	docker build -f Dockerfile --platform linux/$$arch -t $(GATEWAY_IMAGE) bin
+
+gateway-run: ## Against the current kubeconfig context, as a single replica.
+	go run ./cmd/gateway --gateway=$(GATEWAY) --leader-elect=false --lease-namespace=qumine-system
+
+gateway-deploy:
+	kubectl apply --server-side -f $(CHART)/crds/
+	kubectl apply --server-side -k config
+
+bundle:
+	mkdir -p bin/release
+	cat $(CHART)/crds/*.yaml > bin/release/qumine-crds.yaml
+	printf '%s\n' 'resources: [../../config]' 'images:' \
+		'- {name: qumine/gateway, newName: ghcr.io/qumine/gateway, newTag: "$(VERSION:v%=%)"}' > bin/release/kustomization.yaml
+	kubectl kustomize bin/release > bin/release/workload.yaml
+	{ cat bin/release/qumine-crds.yaml; echo ---; cat bin/release/workload.yaml; } > bin/release/qumine-install.yaml
+
+goreleaser: ## GoReleaser $(GORELEASER_VERSION) in bin/.
+	GOBIN=$(CURDIR)/bin go install github.com/goreleaser/goreleaser/v2@$(GORELEASER_VERSION)
+
+# GoReleaser leaves a release's extra files where they are, so the bundle and
+# chart are copied beside the snapshot's checksums.txt.
+release-snapshot: goreleaser chart ## What a release builds, into dist/. Nothing is pushed or published.
+	bin/goreleaser check
+	bin/goreleaser release --snapshot --clean
+	$(MAKE) verify-snapshot
+
+.PHONY: verify-snapshot
+verify-snapshot:
+	@set -eu; version=$$(awk '/^version:/ {print $$2}' $(CHART)/Chart.yaml); \
+		for file in bin/release/qumine-crds.yaml bin/release/qumine-install.yaml "bin/qumine-gateway-$$version.tgz"; do \
+			awk '{print $$2}' dist/checksums.txt | grep -Fx "$${file##*/}" >/dev/null; \
+			cp "$$file" dist/; \
+		done
+	cd dist && shasum -a 256 -c checksums.txt
+	@set -eu; version=$$(jq -er .version dist/metadata.json); \
+		for arch in amd64 arm64; do \
+			image="ghcr.io/qumine/gateway:$$version-$$arch"; \
+			test "$$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$$image")" = "linux/$$arch"; \
+		done
+
+HELM ?= helm
+# Offline Helm defaults to the Kubernetes version it was built with.
+CHART_KUBE_VERSIONS := 1.35.0 1.36.0 1.37.0
+TEMPLATE = $(HELM) template test $(CHART) --kube-version $(firstword $(CHART_KUBE_VERSIONS))
+.PHONY: chart package-chart
+chart:
+	$(HELM) lint --strict $(CHART)
+	@out=$$($(TEMPLATE) -f config/samples/shared-values.yaml --set voiceChat.enabled=true \
+		--set replicaCount=1,bedrock.enabled=true --set 'bedrock.advertiseAddresses[0]=192.0.2.5' \
+		--set 'extraArgs[0]=--shutdown-timeout=60s') && \
+		test "$$(echo "$$out" | grep -c 'from: Selector')" = 3 && \
+		echo "$$out" | grep -F 'terminationGracePeriodSeconds: 75' >/dev/null
+	@out=$$($(TEMPLATE) --set preStopSeconds=35 --set 'extraArgs[0]=--shutdown-timeout=1s') && \
+		echo "$$out" | grep -F 'terminationGracePeriodSeconds: 55' >/dev/null
+	@if $(TEMPLATE) --set gateway.javaPort=8080 >/dev/null 2>&1; then echo 'public metrics port accepted'; exit 1; fi
+	@out=$$($(TEMPLATE) --set gateway.javaPort=8080 --set 'extraArgs[0]=--metrics-bind-address=0') && \
+		! echo "$$out" | grep -F 'name: metrics' >/dev/null
+	@set -e; for kube in $(CHART_KUBE_VERSIONS); do \
+		echo "Rendering $(CHART) for Kubernetes $$kube"; \
+		$(HELM) template test $(CHART) --kube-version "$$kube" --include-crds >/dev/null; \
+	done
+	@if $(HELM) template test $(CHART) --kube-version 1.34.99 >/dev/null 2>&1; then \
+		echo "chart accepted Kubernetes 1.34"; exit 1; \
+	fi
+	$(TEMPLATE) --set replicaCount=1 --set bedrock.enabled=true --set 'bedrock.advertiseAddresses[0]=192.0.2.5' >/dev/null
+	@if $(TEMPLATE) --set bedrock.enabled=true >/dev/null 2>&1; then echo 'invalid Bedrock configuration accepted'; exit 1; fi
+	@version="$$(awk '/^appVersion:/ {gsub(/"/,"",$$2); print $$2}' $(CHART)/Chart.yaml)"; \
+		out=$$($(TEMPLATE)) && \
+		echo "$$out" | grep -F 'image: "ghcr.io/qumine/gateway:'"$$version"'"' >/dev/null
+	@out=$$($(TEMPLATE) --set image.repository=local/test --set image.tag=dev --set 'imagePullSecrets[0].name=demo-pull') && \
+		echo "$$out" | grep -F 'image: "local/test:dev"' >/dev/null && echo "$$out" | grep -F 'name: demo-pull' >/dev/null
+	$(MAKE) package-chart
+
+package-chart:
+	mkdir -p bin
+	$(HELM) package $(CHART) -d bin

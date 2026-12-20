@@ -1,0 +1,553 @@
+package dataplane
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"net/netip"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"k8s.io/apimachinery/pkg/types"
+
+	gatewayv1alpha1 "github.com/qumine/gateway/api/gateway/v1alpha1"
+
+	"github.com/qumine/gateway/mctest"
+	"github.com/qumine/gateway/minecraft"
+	"github.com/qumine/gateway/routing"
+)
+
+type fakeRouter struct {
+	mu         sync.Mutex
+	b          map[string]*routing.Binding
+	notServing bool
+	lapses     int // lookups that report not serving before it serves again
+}
+
+func (f *fakeRouter) Route(_ int32, host string) (*routing.Binding, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.lapses > 0 {
+		f.lapses--
+		return nil, false
+	}
+	if f.notServing {
+		return nil, false
+	}
+	return f.b[host], true
+}
+
+func (f *fakeRouter) set(host string, b *routing.Binding) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.b[host] = b
+}
+
+type fakeHooks struct {
+	mu      sync.Mutex
+	wakes   int
+	counted int
+	active  int
+}
+
+func (h *fakeHooks) WakeRequested(routing.RouteRef) { h.mu.Lock(); h.wakes++; h.mu.Unlock() }
+func (h *fakeHooks) SessionCounted(routing.RouteRef) func() {
+	h.mu.Lock()
+	h.counted++
+	h.active++
+	h.mu.Unlock()
+	return func() { h.mu.Lock(); h.active--; h.mu.Unlock() }
+}
+func (h *fakeHooks) get() (int, int, int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.wakes, h.counted, h.active
+}
+
+var (
+	listenerPort = int32(25565)
+	// endpoint is where bindings with a ready backend point; the test's
+	// Dial decides what answers there.
+	endpoint = netip.MustParseAddrPort("10.0.0.1:25565")
+)
+
+// connect serves one in-memory connection with j and returns the client's
+// end. Tests that use it run in a synctest bubble.
+func connect(ctx context.Context, t *testing.T, j *Java) net.Conn {
+	client, conn := mctest.Pipe()
+	go func() {
+		defer conn.Close()
+		j.ServeConn(ctx, t.Context(), conn, listenerPort)
+	}()
+	t.Cleanup(func() { _ = client.Close() })
+	return client
+}
+
+func binding(name string, ready bool) *routing.Binding {
+	b := &routing.Binding{
+		Route:   routing.RouteRef{Namespace: "t", Name: name, UID: "uid-" + types.UID(name)},
+		Backend: &routing.Backend{Resolved: true},
+		Unavailable: &gatewayv1alpha1.UnavailableResponse{
+			MOTD: "§7Sleeping\n§8Join to wake me up", DisconnectMessage: "Starting.\nTry again soon.", WakeOnJoin: true,
+		},
+	}
+	if ready {
+		b.Backend.Endpoints = []netip.AddrPort{endpoint}
+	}
+	return b
+}
+
+func TestProxyStatus(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		backend := new(mctest.Backend)
+		r := &fakeRouter{b: map[string]*routing.Binding{"play.example.com": binding("srv", true)}}
+		j := NewJava(r, JavaOptions{Hooks: &fakeHooks{}, Dial: backend.Dial, Log: slog.New(slog.DiscardHandler)})
+		floodgate := "play.example.com\x00"
+		floodgate += strings.Repeat("f", 246-len(floodgate))
+		for i, c := range []struct {
+			name, address string
+			protocol      int32
+		}{
+			{"1.7.2 modern handshake", "Play.Example.com.", 4},
+			{"forge", "Play.Example.com.\x00FML2\x00", 404},
+			{"frame starting like a legacy ping", floodgate, 767},
+			{"Floodgate player data", "play.example.com\x00^Floodgate^" + strings.Repeat("A", 2000), 767},
+			{"26.4 properties", "Play.Example.com.?_o=other.example.com:25565&_id=abc", 778},
+		} {
+			want := mctest.Handshake(c.address, c.protocol, minecraft.IntentStatus)
+			res, err := mctest.Ping(connect(t.Context(), t, j), c.address, c.protocol)
+			if err != nil {
+				t.Fatalf("%s (% x): %v", c.name, want[:3], err)
+			}
+			if res.Status.Description.Text != mctest.BackendMOTD || !res.Pong || res.Status.Players.Online != 1 {
+				t.Errorf("%s: status = %+v", c.name, res)
+			}
+			got := backend.WaitReceived(t, i+1, len(want))
+			if got.Proxy != nil {
+				t.Errorf("%s: PROXY header sent although the route does not ask for it", c.name)
+			}
+			// The backend sees the handshake exactly as the client sent it.
+			if !bytes.HasPrefix(got.Bytes, want) {
+				t.Errorf("%s: backend received %q, want prefix %q", c.name, got.Bytes, want)
+			}
+		}
+	})
+}
+
+// TestProxyLoginWithProxyProtocol runs on real sockets: the PROXY header
+// carries their addresses.
+func TestProxyLoginWithProxyProtocol(t *testing.T) {
+	backend := mctest.NewBackend(t)
+	b := binding("srv", false)
+	b.Backend.Endpoints = []netip.AddrPort{backend.Addr()}
+	b.ProxyProtocol = gatewayv1alpha1.ProxyProtocolV2
+	j := NewJava(&fakeRouter{b: map[string]*routing.Binding{"play.example.com": b}}, JavaOptions{Hooks: &fakeHooks{}, Log: slog.New(slog.DiscardHandler)})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		j.ServeConn(t.Context(), t.Context(), conn, listenerPort)
+	}()
+	c, err := mctest.Dial(ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	// A protocol unknown to the hold table still reaches a ready backend.
+	sent := mctest.Handshake("play.example.com?_id=example", 0x40000001, minecraft.IntentLogin)
+	sent = append(sent, mctest.LoginStart("Steve", [16]byte{9})...)
+	sent = append(sent, mctest.EncryptionResponse()...)
+	sent = append(sent, bytes.Repeat([]byte{0xEE}, 50000)...) // "encrypted" traffic
+	go func() { _, _ = c.Write(sent) }()
+	echo := make([]byte, len(sent))
+	if _, err := io.ReadFull(c, echo); err != nil {
+		t.Fatalf("reading echo: %v", err)
+	}
+	if !bytes.Equal(echo, sent) {
+		t.Error("bytes changed on the way")
+	}
+	got := backend.WaitReceived(t, 1, len(sent))
+	if got.Proxy == nil || got.Proxy.Source.String() != c.LocalAddr().String() || got.Proxy.Destination.String() != c.RemoteAddr().String() {
+		t.Errorf("PROXY header = %+v, want %s -> %s", got.Proxy, c.LocalAddr(), c.RemoteAddr())
+	}
+	if !bytes.Equal(got.Bytes, sent) {
+		t.Error("backend received different bytes")
+	}
+}
+
+// TestCountedConnections checks that only a login that stays open a minute
+// after its Encryption Response counts, until it closes: logins that never
+// authenticate must not keep a server awake.
+func TestCountedConnections(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		backend := new(mctest.Backend)
+		hooks := &fakeHooks{}
+		r := &fakeRouter{b: map[string]*routing.Binding{"play.example.com": binding("srv", true)}}
+		j := NewJava(r, JavaOptions{Dial: backend.Dial, Hooks: hooks, Log: slog.New(slog.DiscardHandler)})
+		login := func(encrypted bool) net.Conn {
+			c := connect(t.Context(), t, j)
+			msg := append(mctest.Handshake("play.example.com", 767, minecraft.IntentLogin), mctest.LoginStart("x", [16]byte{})...)
+			if encrypted {
+				msg = append(msg, mctest.EncryptionResponse()...)
+			}
+			go func() { _, _ = c.Write(msg) }()
+			if _, err := io.ReadFull(c, make([]byte, len(msg))); err != nil {
+				t.Fatalf("reading echo: %v", err)
+			}
+			return c
+		}
+
+		_ = login(false)        // never authenticates
+		_ = login(true).Close() // leaves at once
+		_, _ = mctest.Ping(connect(t.Context(), t, j), "play.example.com", 767)
+		player := login(true)
+		synctest.Sleep(time.Minute - time.Millisecond)
+		if _, n, _ := hooks.get(); n != 0 {
+			t.Fatalf("%d connections counted before a minute passed", n)
+		}
+		synctest.Sleep(time.Millisecond)
+		if _, n, a := hooks.get(); n != 1 || a != 1 {
+			t.Fatalf("counted %d, active %d; want the player's connection", n, a)
+		}
+		_ = player.Close()
+		synctest.Wait()
+		if _, n, a := hooks.get(); n != 1 || a != 0 {
+			t.Errorf("counted %d, active %d after the player left", n, a)
+		}
+	})
+}
+
+func TestUnavailable(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		drained := binding("drained", true)
+		drained.Drain = true
+		dead := binding("dead", false)
+		// Two timed-out dials exhaust the handshake deadline. The status
+		// exchange still needs its own deadline to return a pong.
+		dead.Backend.Endpoints = []netip.AddrPort{netip.MustParseAddrPort("10.0.0.2:25565"), netip.MustParseAddrPort("10.0.0.4:25565")}
+		draining := binding("draining", false)
+		draining.Backend.Endpoints = []netip.AddrPort{netip.MustParseAddrPort("10.0.0.3:25565")}
+		silent := binding("silent", false)
+		silent.Unavailable = nil
+		unresolved := binding("unresolved", false)
+		unresolved.Backend.Resolved = false
+		noWake := binding("nowake", false)
+		noWake.Unavailable.WakeOnJoin = false
+		r := &fakeRouter{b: map[string]*routing.Binding{
+			"drained.example.com": drained, "empty.example.com": binding("empty", false), "dead.example.com": dead,
+			"draining.example.com": draining, "silent.example.com": silent, "unresolved.example.com": unresolved,
+			"nowake.example.com": noWake,
+		}}
+		hooks := &fakeHooks{}
+		backend := new(mctest.Backend)
+		j := NewJava(r, JavaOptions{Hooks: hooks, Log: slog.New(slog.DiscardHandler), Dial: func(ctx context.Context, address string) (net.Conn, error) {
+			switch address {
+			case dead.Backend.Endpoints[0].String(), dead.Backend.Endpoints[1].String():
+				<-ctx.Done()
+				return nil, ctx.Err()
+			case draining.Backend.Endpoints[0].String():
+				// A snapshot that drains the route takes effect during the dial.
+				d := *draining
+				d.Drain = true
+				r.set("draining.example.com", &d)
+			}
+			return backend.Dial(ctx, address)
+		}})
+
+		for _, host := range []string{"drained", "empty", "dead", "unresolved", "draining", "nowake"} {
+			host += ".example.com"
+			r.set("draining.example.com", draining)
+			res, err := mctest.Ping(connect(t.Context(), t, j), host, 4242)
+			if err != nil {
+				t.Fatalf("%s: %v", host, err)
+			}
+			if res.Status.Version.Protocol != 4242 || res.Status.Players.Max != 0 || res.Status.Players.Online != 0 ||
+				res.Status.Description.Text != "§7Sleeping\n§8Join to wake me up" || !res.Pong {
+				t.Errorf("%s: status = %+v", host, res)
+			}
+			r.set("draining.example.com", draining)
+			msg, err := mctest.Join(connect(t.Context(), t, j), host)
+			if err != nil || msg != "Starting.\nTry again soon." {
+				t.Errorf("%s: disconnect = %q, %v", host, msg, err)
+			}
+		}
+		synctest.Wait()
+		if w, _, _ := hooks.get(); w != 5 {
+			t.Errorf("wake requests = %d, want 5 (one per join with wakeOnJoin, none per ping)", w)
+		}
+		// The draining route was dialed for the ping and the join, and
+		// nothing was forwarded.
+		if got := backend.Received(); len(got) != 2 || len(got[0].Bytes)+len(got[1].Bytes) != 0 {
+			t.Errorf("backend received %+v", got)
+		}
+		for _, intent := range []minecraft.Intent{minecraft.IntentStatus, minecraft.IntentLogin} {
+			if err := mctest.ExpectClosed(connect(t.Context(), t, j), "silent.example.com", intent); err != nil {
+				t.Errorf("route without unavailable response, %v: %v", intent, err)
+			}
+			if err := mctest.ExpectClosed(connect(t.Context(), t, j), "unknown.example.com", intent); err != nil {
+				t.Errorf("unknown hostname, %v: %v", intent, err)
+			}
+		}
+	})
+}
+
+// TestStateAfterTheDial: a connection is answered from the state after the
+// dial. A replica that stopped serving meanwhile forwards nothing and
+// requests no wake (a holdable join is transferred at once, anything else
+// closed); a failed dial answers with the route's current settings.
+func TestStateAfterTheDial(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		stop func(r *fakeRouter, shutdown context.CancelFunc)
+		fail bool // the dial fails
+	}{
+		{"stopped serving", func(r *fakeRouter, _ context.CancelFunc) { r.mu.Lock(); r.notServing = true; r.mu.Unlock() }, false},
+		{"stopped serving until the login", func(r *fakeRouter, _ context.CancelFunc) { r.mu.Lock(); r.lapses = 1; r.mu.Unlock() }, false},
+		{"shutdown", func(_ *fakeRouter, shutdown context.CancelFunc) { shutdown() }, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				hooks := &fakeHooks{}
+				backend := new(mctest.Backend)
+				// serve serves one connection whose dial stops the replica.
+				serve := func() net.Conn {
+					route := holding("srv", time.Minute)
+					route.Backend.Endpoints = []netip.AddrPort{endpoint}
+					r := &fakeRouter{b: map[string]*routing.Binding{"play.example.com": route}}
+					ctx, shutdown := context.WithCancel(t.Context())
+					t.Cleanup(shutdown)
+					j := NewJava(r, JavaOptions{Hooks: hooks, Log: slog.New(slog.DiscardHandler), Dial: func(ctx context.Context, address string) (net.Conn, error) {
+						c.stop(r, shutdown)
+						if c.fail {
+							return nil, ctx.Err()
+						}
+						return backend.Dial(ctx, address)
+					}})
+					return connect(ctx, t, j)
+				}
+				if got, err := mctest.JoinHeld(serve(), "play.example.com", 25565, 777); err != nil || got.Host != "play.example.com" || got.Held != 0 {
+					t.Errorf("held join = %+v, %v; want a transfer at once", got, err)
+				}
+				if err := mctest.ExpectClosed(serve(), "play.example.com", minecraft.IntentStatus); err != nil {
+					t.Errorf("status: %v", err)
+				}
+				synctest.Wait()
+				if w, _, _ := hooks.get(); w != 0 {
+					t.Errorf("wake requests = %d, want none", w)
+				}
+				for _, rec := range backend.Received() {
+					if len(rec.Bytes) != 0 {
+						t.Errorf("backend received %q", rec.Bytes)
+					}
+				}
+			})
+		})
+	}
+	t.Run("a failed dial answers with the current route", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			silent := binding("srv", true)
+			silent.Unavailable = nil
+			r := &fakeRouter{b: map[string]*routing.Binding{"play.example.com": silent}}
+			hooks := &fakeHooks{}
+			j := NewJava(r, JavaOptions{Hooks: hooks, Log: slog.New(slog.DiscardHandler), Dial: func(context.Context, string) (net.Conn, error) {
+				// The route drains and asks for wakes while the dial runs.
+				drained := binding("srv", true)
+				drained.Drain = true
+				r.set("play.example.com", drained)
+				return nil, errors.New("connection refused")
+			}})
+			if msg, err := mctest.Join(connect(t.Context(), t, j), "play.example.com"); err != nil || msg != "Starting.\nTry again soon." {
+				t.Errorf("disconnect = %q, %v; want the drained route's message", msg, err)
+			}
+			synctest.Wait()
+			if w, _, _ := hooks.get(); w != 1 {
+				t.Errorf("wake requests = %d, want 1", w)
+			}
+		})
+	})
+	t.Run("a rollout replaces the dialed endpoint", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			backend := new(mctest.Backend)
+			r := &fakeRouter{b: map[string]*routing.Binding{"play.example.com": binding("srv", true)}}
+			j := NewJava(r, JavaOptions{Hooks: &fakeHooks{}, Log: slog.New(slog.DiscardHandler), Dial: func(ctx context.Context, address string) (net.Conn, error) {
+				replaced := binding("srv", true)
+				replaced.Backend.Endpoints = []netip.AddrPort{netip.MustParseAddrPort("10.0.0.9:25565")}
+				r.set("play.example.com", replaced)
+				return backend.Dial(ctx, address)
+			}})
+			if msg, err := mctest.Join(connect(t.Context(), t, j), "play.example.com"); err != nil || msg != "Starting.\nTry again soon." {
+				t.Errorf("disconnect = %q, %v; want the route's message", msg, err)
+			}
+			synctest.Wait()
+			for _, rec := range backend.Received() {
+				if len(rec.Bytes) != 0 {
+					t.Errorf("the replaced endpoint received %q", rec.Bytes)
+				}
+			}
+		})
+	})
+	t.Run("the route asks for a PROXY header during the dial", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			backend := new(mctest.Backend)
+			r := &fakeRouter{b: map[string]*routing.Binding{"play.example.com": binding("srv", true)}}
+			j := NewJava(r, JavaOptions{Hooks: &fakeHooks{}, Log: slog.New(slog.DiscardHandler), Dial: func(ctx context.Context, address string) (net.Conn, error) {
+				proxied := binding("srv", true)
+				proxied.ProxyProtocol = gatewayv1alpha1.ProxyProtocolV2
+				r.set("play.example.com", proxied)
+				return backend.Dial(ctx, address)
+			}})
+			if _, err := mctest.Ping(connect(t.Context(), t, j), "play.example.com", 767); err != nil {
+				t.Fatal(err)
+			}
+			if got := backend.WaitReceived(t, 1, 1); got.Proxy == nil {
+				t.Error("the backend got no PROXY header")
+			}
+		})
+	})
+}
+
+func TestMalformedAndSlowClients(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		j := NewJava(&fakeRouter{}, JavaOptions{Hooks: &fakeHooks{}, Log: slog.New(slog.DiscardHandler)})
+		for name, msg := range map[string][]byte{
+			"oversized frame": minecraft.AppendVarInt(nil, minecraft.MaxHandshake+1),
+			"not a handshake": minecraft.Frame(0x05, []byte{1, 2, 3}),
+		} {
+			c := connect(t.Context(), t, j)
+			go func() { _, _ = c.Write(msg) }()
+			start := time.Now()
+			if b, _ := io.ReadAll(c); len(b) != 0 || time.Since(start) != 0 {
+				t.Errorf("%s: got %d bytes, closed after %v; want closed at once", name, len(b), time.Since(start))
+			}
+		}
+		// A client that sends nothing is closed after the handshake timeout.
+		start := time.Now()
+		_, _ = io.ReadAll(connect(t.Context(), t, j))
+		if d := time.Since(start); d != DefaultHandshakeTimeout {
+			t.Errorf("silent client closed after %v, want %v", d, DefaultHandshakeTimeout)
+		}
+	})
+}
+
+func TestLegacyPing(t *testing.T) {
+	before := resultCounts(t, "qumine_gateway_connections_total")
+	synctest.Test(t, func(t *testing.T) {
+		r := &fakeRouter{b: map[string]*routing.Binding{"up.example.com": binding("up", true), "asleep.example.com": binding("asleep", false)}}
+		hooks := &fakeHooks{}
+		j := NewJava(r, JavaOptions{Hooks: hooks, Dial: new(mctest.Backend).Dial, Log: slog.New(slog.DiscardHandler)})
+		answer := func(ping []byte) []byte {
+			c := connect(t.Context(), t, j)
+			go func() { _, _ = c.Write(ping) }()
+			b, _ := io.ReadAll(c)
+			return b
+		}
+		ping16 := minecraft.LegacyPing{Format: minecraft.Legacy16, ProtocolVersion: 78}
+		if got := answer(mctest.LegacyPing16(78, "up.example.com", 25565)); !bytes.Equal(got, minecraft.LegacyKickPacket(ping16, mctest.BackendMOTD)) {
+			t.Errorf("proxied legacy ping answered with %x, want the backend's answer", got)
+		}
+		if got := answer(mctest.LegacyPing16(78, "asleep.example.com", 25565)); !bytes.Equal(got, minecraft.LegacyKickPacket(ping16, "§7Sleeping\n§8Join to wake me up")) {
+			t.Errorf("unavailable legacy ping answered with %x, want the route's MOTD", got)
+		}
+		// Beta and 1.4 pings have no routing hostname.
+		for _, ping := range [][]byte{{0xfe}, {0xfe, 0x01}} {
+			start := time.Now()
+			if got := answer(ping); len(got) != 0 || time.Since(start) != time.Second {
+				t.Errorf("legacy ping %x answered with %x after %v, want closed after a second", ping, got, time.Since(start))
+			}
+		}
+		if wakes, _, _ := hooks.get(); wakes != 0 {
+			t.Errorf("legacy status pings requested %d wakes", wakes)
+		}
+	})
+	after := resultCounts(t, "qumine_gateway_connections_total")
+	if after[resultLegacy]-before[resultLegacy] != 1 || after[resultClosed]-before[resultClosed] != 2 || after[resultProxied]-before[resultProxied] != 1 {
+		t.Fatalf("expected one local reply, two closes and one proxy: %v -> %v", before, after)
+	}
+}
+
+// TestStuckBackend checks that a backend that stops reading cannot keep a
+// session open: not past halfCloseTimeout once the other direction ended,
+// and not past the shutdown grace period.
+func TestStuckBackend(t *testing.T) {
+	t.Run("half-closed", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			backend, done := stuckSession(t.Context(), t.Context(), t, true)
+			_ = backend.(interface{ CloseWrite() error }).CloseWrite()
+			synctest.Sleep(halfCloseTimeout)
+			select {
+			case <-done:
+			default:
+				t.Errorf("session still open %v after the backend half-closed", halfCloseTimeout)
+			}
+		})
+	})
+	// The grace period is shorter than the write deadline of the handshake.
+	for _, c := range []struct {
+		name           string
+		readsHandshake bool
+	}{
+		{"shutdown", true},
+		{"shutdown before the backend read the handshake", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				hard, abort := context.WithCancel(t.Context())
+				_, done := stuckSession(ctx, hard, t, c.readsHandshake)
+				cancel()
+				time.AfterFunc(time.Second, abort) // the data plane's grace period
+				synctest.Sleep(time.Second)
+				select {
+				case <-done:
+				default:
+					t.Error("session still open after the shutdown grace period")
+				}
+			})
+		})
+	}
+}
+
+// stuckSession proxies a session whose backend stops reading, before or
+// after the handshake, while the client keeps sending. It returns the
+// backend's end and a channel closed when ServeConn returns.
+func stuckSession(ctx, hard context.Context, t *testing.T, readsHandshake bool) (net.Conn, <-chan struct{}) {
+	client, conn := mctest.Pipe()
+	dialed, backend := mctest.Pipe()
+	j := NewJava(&fakeRouter{b: map[string]*routing.Binding{"play.example.com": binding("srv", true)}}, JavaOptions{Hooks: &fakeHooks{},
+		Log:  slog.New(slog.DiscardHandler),
+		Dial: func(context.Context, string) (net.Conn, error) { return dialed, nil },
+	})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer conn.Close()
+		j.ServeConn(ctx, hard, conn, listenerPort)
+	}()
+	t.Cleanup(func() { _ = client.Close(); _ = backend.Close() })
+	hs := mctest.Handshake("play.example.com", 767, minecraft.IntentStatus)
+	go func() {
+		_, _ = client.Write(hs)
+		_, _ = client.Write(make([]byte, 1<<20))
+	}()
+	if readsHandshake {
+		if _, err := io.ReadFull(backend, make([]byte, len(hs))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	synctest.Wait()
+	return backend, done
+}

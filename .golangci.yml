@@ -1,0 +1,26 @@
+version: "2"
+
+linters:
+  enable:
+    - bodyclose
+    - dupword
+    - durationcheck
+    - gocritic
+    - misspell
+    - modernize
+    - nolintlint
+    - perfsprint
+    - predeclared
+    - revive
+    - unconvert
+    - unparam
+    - usestdlibvars
+  exclusions:
+    presets:
+      # Closing a finished socket or writing CLI diagnostics is best effort.
+      - std-error-handling
+
+formatters:
+  enable:
+    - gofmt
+    - goimports

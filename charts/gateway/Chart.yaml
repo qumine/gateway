@@ -1,0 +1,12 @@
+apiVersion: v2
+name: qumine-gateway
+description: Route Java and Bedrock players to Minecraft Services by hostname
+home: https://gateway.qumine.io/
+sources:
+  - https://github.com/qumine/gateway
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.35.0-0"
+annotations:
+  org.opencontainers.image.source: https://github.com/qumine/gateway

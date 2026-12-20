@@ -1,0 +1,6 @@
+gateway:
+  allowedNamespaces:
+    from: Selector
+    selector:
+      matchLabels:
+        qumine.io/minecraft: "true"

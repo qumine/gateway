@@ -1,0 +1,40 @@
+# The Gateway the gateway in ../gateway serves (--gateway=qumine-system/minecraft).
+# Its listeners admit MinecraftRoutes from every namespace. To admit only
+# some namespaces, replace `from: All` with a selector, for example:
+#
+#   namespaces:
+#     from: Selector
+#     selector:
+#       matchLabels:
+#         qumine.io/minecraft: "true"
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: minecraft
+  namespace: qumine-system
+spec:
+  gatewayClassName: qumine-minecraft
+  listeners:
+  - name: java
+    protocol: gateway.qumine.io/Minecraft
+    port: 25565
+    allowedRoutes:
+      namespaces:
+        from: All
+      kinds:
+      - group: gateway.qumine.io
+        kind: MinecraftRoute
+  # Bedrock Edition players, through a translator in the server (Geyser,
+  # spec.bedrock): signaling over TCP and NetherNet media over UDP on 19132,
+  # the port Bedrock clients try first. Classes name it in
+  # exposure.gateway.bedrockSectionName. The gateway serves it only with
+  # --bedrock-advertise-addresses set.
+  - name: bedrock
+    protocol: gateway.qumine.io/Bedrock
+    port: 19132
+    allowedRoutes:
+      namespaces:
+        from: All
+      kinds:
+      - group: gateway.qumine.io
+        kind: MinecraftRoute
