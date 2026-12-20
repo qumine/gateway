@@ -4,6 +4,8 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+## 0.1.0 — 2026-12-20
+
 ### Shared voice
 
 - Serve Simple Voice Chat on an optional shared UDP listener. Replicas learn registrations from ready agents, with bounded flows and separate diagnostics. See [voice setup](docs/voice.md).
@@ -34,6 +36,8 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 - Install GatewayClass and Gateway before installing the chart. Bedrock currently requires a single gateway replica and an advertised IP. [Installation guide](charts/gateway/README.md)
 
 ### Distribution
+
+- Try the latest development build with `ghcr.io/qumine/gateway:main`. Use the chart default for a versioned release.
 
 - Select versioned `ghcr.io/qumine/gateway` images by default. The Helm chart accepts explicit image overrides and pull Secrets. Quickstarts follow the latest stable chart.
 - Release tags require a trusted SSH signature, a packaging rehearsal and Go advisory checks. [Publication](docs/releases.md#publish) requires explicit approval of the tagged commit. The `latest` alias tracks the newest stable release.

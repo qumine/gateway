@@ -2,6 +2,10 @@
 
 The [release workflow](../.github/workflows/release.yml) rehearses SSH-signed tags of the form `vMAJOR.MINOR.PATCH`. Publication requires a separate manual run on the tag with the reviewed commit SHA. Publishing changes package contents and does not deploy to Kubernetes.
 
+## Development images
+
+The [main image workflow](../.github/workflows/main-image.yml) updates `ghcr.io/qumine/gateway:main` on every push to `main`. A superseded run skips publication. The binary reports `main-<commit SHA>` with `--version`. The stable `latest` tag, Helm charts and release attestations remain on the release workflow.
+
 ## Verify a release
 
 Use a current GitHub CLI and an empty directory. Replace the example tag with the version you want. GitHub's [immutable release attestation](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases) covers the tag, commit and uploaded release files.

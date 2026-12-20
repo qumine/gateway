@@ -60,10 +60,13 @@ fuzz:
 gateway-build:
 	go build -o bin/gateway ./cmd/gateway
 
-gateway-image:
+.PHONY: gateway-binary
+gateway-binary:
 	arch="$(IMAGE_ARCH)"; test -n "$$arch" || { echo "set IMAGE_ARCH: the Docker daemon's architecture is unknown" >&2; exit 1; }; \
-	CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go build -trimpath -ldflags="-s -w -X main.version=$(VERSION)" -o bin/linux/$$arch/gateway ./cmd/gateway && \
-	docker build -f Dockerfile --platform linux/$$arch -t $(GATEWAY_IMAGE) bin
+	CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go build -trimpath -ldflags="-s -w -X main.version=$(VERSION)" -o bin/linux/$$arch/gateway ./cmd/gateway
+
+gateway-image: gateway-binary
+	docker build -f Dockerfile --platform linux/$(IMAGE_ARCH) -t $(GATEWAY_IMAGE) bin
 
 gateway-run: ## Against the current kubeconfig context, as a single replica.
 	go run ./cmd/gateway --gateway=$(GATEWAY) --leader-elect=false --lease-namespace=qumine-system
