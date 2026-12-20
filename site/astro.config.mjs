@@ -8,7 +8,7 @@ export default defineConfig({
   integrations: [
     starlight({
       title: 'QuMine Gateway',
-      favicon: '/images/logo.png',
+      favicon: '/images/portal-icon.png',
       social: [
         { icon: 'github', label: 'GitHub', href: 'https://github.com/qumine/gateway' },
         { icon: 'discord', label: 'QuMine Discord', href: 'https://discord.gg/BaHJGws575' },

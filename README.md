@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://gateway.qumine.io/"><img src="docs/assets/logo.png" width="112" height="112" alt="QuMine Gateway website"></a><br>
+  <a href="https://gateway.qumine.io/"><img src="docs/assets/logo.png" width="112" height="112" alt="QuMine Gateway home — a glowing obsidian portal flanked by lanterns"></a><br>
   <img src="docs/assets/wordmark.svg" width="288" alt="QuMine Gateway">
 </p>
 
