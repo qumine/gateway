@@ -16,7 +16,22 @@ fi
   exit 1
 }
 commit=$(git rev-parse HEAD)
-test "$(git rev-parse "$GITHUB_REF^{commit}")" = "$commit"
+# Verify the signed object's own name and direct commit target. Git refs
+# alone can point at a valid signature made for a different release.
+tag=$(git rev-parse --verify "$GITHUB_REF^{tag}")
+header=$(git cat-file tag "$tag" | sed -n '1,3p')
+if [[ $header != "$(printf 'object %s\ntype commit\ntag %s' "$commit" "$GITHUB_REF_NAME")" ]]; then
+  echo 'Signed tag must name this release and point directly to HEAD' >&2
+  exit 1
+fi
+
+# Trust comes from repository settings, never from the tagged checkout.
+: "${RELEASE_SIGNERS:?Configure the RELEASE_SIGNERS repository variable}"
+signers=$(mktemp)
+trap 'rm -f "$signers"' EXIT
+printf '%s\n' "$RELEASE_SIGNERS" > "$signers"
+git -c gpg.ssh.allowedSignersFile="$signers" -c gpg.minTrustLevel=fully \
+  -c gpg.openpgp.program=false -c gpg.x509.program=false verify-tag "$tag"
 git merge-base --is-ancestor "$commit" origin/main
 if [[ -n ${APPROVED_COMMIT:-} ]]; then
   test "$commit" = "$APPROVED_COMMIT"

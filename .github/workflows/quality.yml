@@ -79,3 +79,5 @@ jobs:
         with:
           version: v2.20.6
           args: check
+      - name: Test signed release tags with temporary SSH keys
+        run: bash hack/check-release-test.sh

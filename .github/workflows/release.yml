@@ -31,6 +31,7 @@ jobs:
       - name: Check the tag before building
         env:
           APPROVED_COMMIT: ${{ inputs.approved_commit }}
+          RELEASE_SIGNERS: ${{ vars.RELEASE_SIGNERS }}
         run: bash hack/check-release.sh
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -82,6 +83,7 @@ jobs:
           APPROVED_COMMIT: ${{ inputs.approved_commit }}
         run: bash hack/check-release.sh --publish
       - run: make package-chart
+          RELEASE_SIGNERS: ${{ vars.RELEASE_SIGNERS }}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
