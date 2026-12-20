@@ -10,6 +10,7 @@
   <a href="https://gateway.qumine.io/docs/">Documentation</a> ·
   <a href="https://gateway.qumine.io/docs/helm/">Helm</a> ·
   <a href="https://gateway.qumine.io/docs/reference/">Reference</a> ·
+  <a href="https://discord.gg/KyBtrXFcQ">Discord</a> ·
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
