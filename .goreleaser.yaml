@@ -41,8 +41,46 @@ checksum:
     - glob: bin/release/qumine-*.yaml
     - glob: bin/qumine-gateway-*.tgz
 
+# The squash title is the public change description. The first matching
+# group wins, so a breaking fix must precede both fixes and features.
+changelog:
+  use: git
+  abbrev: 8
+  format: >-
+    {{- $head := index (split .Message ": ") 0 -}}
+    {{- if and (contains .Message ": ") (contains $head "(") -}}
+    **{{ trimsuffix (trimsuffix (index (split $head "(") 1) "!") ")" }}** ·
+    {{ end -}}
+    {{ trimprefix .Message (printf "%s: " $head) }}{{ if not (contains .Message "(#") }} ({{ .SHA }}){{ end }}
+  groups:
+    - title: Breaking changes
+      regexp: '^[a-z]+(\([^)]+\))?!:'
+      order: 0
+    - title: Security
+      regexp: '^(security(\([^)]+\))?|[a-z]+\(security\)):'
+      order: 1
+    - title: Features
+      regexp: '^feat(\([^)]+\))?:'
+      order: 2
+    - title: Fixes
+      regexp: '^fix(\([^)]+\))?:'
+      order: 3
+    - title: Performance
+      regexp: '^perf(\([^)]+\))?:'
+      order: 4
+    - title: Documentation
+      regexp: '^docs(\([^)]+\))?:'
+      order: 5
+    - title: Maintenance
+      order: 6
+
 # Publication is separate from the read-only CI checks.
 release:
+  name_template: "QuMine Gateway {{ .Tag }}"
+  header: |
+    [Upgrade notes](https://github.com/qumine/gateway/blob/{{ .Tag }}/CHANGELOG.md) · [Install with Helm](https://gateway.qumine.io/docs/helm/) · [Documentation](https://gateway.qumine.io/docs/)
+  footer: |
+    {{ if .PreviousTag }}[Compare {{ .PreviousTag }} with {{ .Tag }}](https://github.com/qumine/gateway/compare/{{ .PreviousTag }}...{{ .Tag }}){{ end }}
   github:
     owner: qumine
     name: gateway

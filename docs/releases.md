@@ -38,6 +38,23 @@ verify_gateway "oci://ghcr.io/qumine/charts/qumine-gateway:$version"
 
 Stop if any check fails. For deployments pinned by digest, verify the same `@sha256:…` reference you intend to deploy. The image attestation covers the multi-platform index. The Helm archive and the registry manifest have distinct digests. Use GitHub CLI for this chart's provenance. Helm's `--verify` requires a separate PGP `.prov` file.
 
+## Release notes and version choice
+
+GoReleaser groups the squash titles since the previous tag. Use a user-facing
+[Conventional Commit title](../CONTRIBUTING.md#commits-and-pull-request-titles).
+For example, `feat(routing)!: require explicit listener selection` appears
+under **Breaking changes** even though it is also a feature. Put the `!` in
+the title. A footer alone is invisible to this subject-based changelog.
+Other changes appear under security, features, fixes, performance, documentation and
+maintenance. The release links to the tagged changelog for migration steps.
+
+Choose the version during review. While Gateway is at 0.x, bump the minor for
+features or breaking changes and the patch for compatible fixes. From 1.0
+onward, use a major bump for breaking changes, a minor for compatible features
+and a patch for compatible fixes. For a mixed release use the largest applicable
+bump. Document upgrade steps in `CHANGELOG.md`. The chart version, signed tag
+and publication approval remain the release controls.
+
 ## Prepare a version
 
 1. Pick an unused version. Set `version` and `appVersion` in [Chart.yaml](../charts/gateway/Chart.yaml) to the same version without the leading `v`. Keep `appVersion` quoted.

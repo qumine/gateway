@@ -4,6 +4,8 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+- GitHub release notes group changes by impact, put breaking changes first and link to upgrade guidance and the full comparison.
+
 - Switch between two example hostnames on the [homepage](https://gateway.qumine.io/) to see which Kubernetes Service receives each connection.
 - Find the quickstart and Helm guide through the [documentation](https://gateway.qumine.io/docs/). Both READMEs link to the same guides that GitHub Pages publishes from `docs/`.
 
