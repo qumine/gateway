@@ -159,3 +159,13 @@ jobs:
             latest=true
           fi
           gh release edit "$GITHUB_REF_NAME" --verify-tag --draft=false --latest="$latest"
+
+  announce:
+    needs: publish
+    permissions:
+      contents: read
+    uses: ./.github/workflows/discord.yml
+    with:
+      published: true
+    secrets:
+      DISCORD_RELEASE_WEBHOOK: ${{ secrets.DISCORD_RELEASE_WEBHOOK }}
