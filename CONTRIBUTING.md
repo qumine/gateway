@@ -4,7 +4,7 @@ Route Minecraft players to ready Kubernetes Service endpoints by hostname. Admin
 
 ## Choose a starting point
 
-For help with setup or routing, [join the QuMine Discord](https://discord.gg/KyBtrXFcQ) and start a post in **support** with the **Gateway** tag. Remove credentials and private addresses from logs before sharing them.
+For help with setup or routing, [join the QuMine Discord](https://discord.gg/BaHJGws575) and start a post in **support** with the **Gateway** tag. Remove credentials and private addresses from logs before sharing them.
 
 - [Report a bug](https://github.com/qumine/gateway/issues/new?template=bug.yml) with a minimal, reproducible example.
 - [Suggest a feature](https://github.com/qumine/gateway/issues/new?template=feature.yml) by describing the task you want to accomplish.
