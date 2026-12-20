@@ -9,7 +9,10 @@ export default defineConfig({
     starlight({
       title: 'QuMine Gateway',
       favicon: '/images/logo.png',
-      social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/qumine/gateway' }],
+      social: [
+        { icon: 'github', label: 'GitHub', href: 'https://github.com/qumine/gateway' },
+        { icon: 'discord', label: 'QuMine Discord', href: 'https://discord.gg/BaHJGws575' },
+      ],
       components: {
         Hero: './src/components/Hero.astro',
         SiteTitle: './src/components/SiteTitle.astro',

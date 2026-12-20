@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+- name: Ask the QuMine community on Discord
+  url: https://discord.gg/BaHJGws575
+  about: Get help with installation and routing in the support forum. Use the Gateway tag.
 - name: Report a security concern privately
   url: https://github.com/qumine/gateway/blob/main/SECURITY.md
   about: Contact the maintainers before sharing sensitive details.
