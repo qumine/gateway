@@ -27,6 +27,7 @@ export const assets = [
   'config/samples/shared-values.yaml',
   'config/samples/monitoring-policy.yaml',
   'docs/assets/logo.png',
+  'docs/assets/portal-icon.png',
   'docs/images/hold-timeout.jpg',
   'docs/images/hold-transferred.jpg',
   'docs/images/hold-waiting.jpg',
