@@ -59,7 +59,7 @@ make lint verify vet gateway-build chart bundle
 make test
 ```
 
-`make test` downloads isolated API server and etcd binaries for Kubernetes 1.36. A bare `go test ./...` skips envtest without `KUBEBUILDER_ASSETS`. CI runs the full race suite on 1.36 and repeats the API server tests on 1.35 and 1.37. Use `make test-compat ENVTEST_K8S_VERSION=1.35.x` to reproduce a compatibility run. See [CI and merge queue](docs/ci.md) for the required checks and rollout procedure.
+`make test` downloads isolated API server and etcd binaries for Kubernetes 1.36. A bare `go test ./...` skips envtest without `KUBEBUILDER_ASSETS`. CI runs the full race suite on 1.36 and repeats the API server tests on 1.35 and 1.37. Use `make test-compat ENVTEST_K8S_VERSION=1.35.x` to reproduce a compatibility run. See [CI and merge queue](docs/ci.md) for the required checks and how queued changes are tested.
 
 `make chart` renders the chart for Kubernetes 1.35, 1.36 and 1.37 and checks that Helm rejects 1.34. Use `--kube-version 1.35.0` for a manual offline render if your Helm client defaults to an older version.
 

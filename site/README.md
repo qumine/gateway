@@ -28,13 +28,7 @@ To add a guide, register its source, slug and navigation label in `guides.mjs`, 
 
 ## Publish
 
-1. Once the repository is public, open **Settings → Pages** and select **GitHub Actions** as the build source. Keep the `github-pages` environment restricted to `main`.
-2. Set **Custom domain** to `gateway.qumine.io` and save it. GitHub [manages custom domains in Pages settings](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site) for Actions deployments.
-3. In the DNS zone for `qumine.io`, create a `CNAME` record named `gateway` pointing to `qumine.github.io`. Leave paths out of DNS. Enable **Enforce HTTPS** in Pages once the certificate is ready.
-4. From **Actions → Documentation**, run the [workflow](../.github/workflows/pages.yml) on `main`. Future changes to the listed inputs deploy automatically.
-5. Verify the landing page at `/`, the quickstart at `/docs/`, and a direct visit to `/docs/reference/`. Try search and download the Helm values.
-
-Pull requests and private repository builds check the generated HTML without uploading a Pages artifact. The deploy job receives only Pages and OIDC write permissions. It publishes `site/dist/` independently of Gateway releases.
+The [Documentation workflow](../.github/workflows/pages.yml) checks the generated HTML and links on pull requests that change site inputs. When those changes land on `main`, the workflow deploys `site/dist/` to [gateway.qumine.io](https://gateway.qumine.io/) through GitHub Pages. Documentation updates ship independently of Gateway releases.
 
 ## Landing page artwork
 
