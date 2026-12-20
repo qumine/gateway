@@ -70,6 +70,8 @@ Follow the [commit and PR title conventions](CONTRIBUTING.md#commits-and-pull-re
 
 Prefer small, focused commits that can be tested and reverted independently. Keep tests and generated outputs with the code they cover. Run the relevant checks for each commit and avoid mixing unrelated changes.
 
+Follow the [DCO sign-off instructions](CONTRIBUTING.md#dco-sign-off). Only add a contributor's `Signed-off-by` trailer with their explicit authorization for the contribution. Use `git commit -s` for sign-off or `git commit -sS` to also sign cryptographically. Check each commit's trailer against its author before opening the PR. A verified SSH signature alone does not satisfy the DCO check.
+
 ## Finish
 
 Keep the [chart guide](charts/gateway/README.md), [reference](docs/reference.md) and [Unreleased notes](CHANGELOG.md#unreleased) consistent with changed behavior. Check `git diff --check`. State the client protocol, route and backend readiness. For a routing change, include a case where another hostname or replica must keep working. Report checks that actually ran and anything still unverified.
