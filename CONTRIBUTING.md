@@ -102,6 +102,19 @@ Prefer small commits that each build, pass their relevant tests and can be rever
 
 Gateway uses squash merges only. The PR title becomes the default commit subject on `main`, so describe the overall result. Check the title again before merging, including on automated PRs.
 
+### DCO sign-off
+
+Read the [Developer Certificate of Origin](https://developercertificate.org/) (DCO). By signing off, you certify that you have the right to submit the contribution under the project's license. Sign off each commit you author, even when the PR will be squash-merged.
+
+```sh
+git commit -s -m "docs(helm): explain how to size the drain window"
+git log -1 --format=%B
+```
+
+Check that the `Signed-off-by` trailer matches your commit author name and email. Both appear in the public history. Lowercase `-s` adds the trailer using your Git committer identity. Uppercase `-S` creates a cryptographic signature. Use `git commit -sS` for both.
+
+If you forgot the trailer on your own latest commit, use `git commit --amend --no-edit --signoff` before pushing. If the commit is already public, follow the DCO check's guidance and coordinate with collaborators before rewriting a shared branch. Never sign off for someone else.
+
 ## Open a pull request
 
 Keep one behavior change per pull request. Link any related issue, explain the user-visible result and include your verification steps. State the client protocol, route and backend readiness. For a routing change, include a case where another hostname or replica must keep working.
