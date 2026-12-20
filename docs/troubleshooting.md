@@ -1,10 +1,23 @@
 # Troubleshoot a connection
 
-Start with the address the player entered, then check the route and its backend. These commands use the [quickstart](../README.md#quickstart) names. Substitute your release, route and Service names as needed.
+Start with the address the player entered, then check the route and its backend. These commands use the [quickstart](quickstart.md) names. Substitute your release, route and Service names as needed.
 
-## A player cannot join
+## Why can't I join?
 
-For the local quickstart, keep the port-forward running and enter `localhost:25566`. An IP address such as `127.0.0.1` does not match the `localhost` route. For a public installation, verify that the player's hostname resolves to the external address of the game Service.
+### Connection refused
+
+For the local quickstart, check that the port forward is still running. If the terminal closed, start it again.
+
+```sh
+kubectl -n qumine-system port-forward \
+  service/edge-gateway 25566:25565
+```
+
+Wait for **Forwarding from** and enter `localhost:25566`. An IP address such as `127.0.0.1` does not match the `localhost` route.
+
+### Check the Gateway and route
+
+For a public installation, verify that the player's hostname resolves to the external address of the game Service.
 
 ```sh
 kubectl -n qumine-system get service edge-gateway
@@ -18,7 +31,7 @@ Look at the parent and listener that serve this address. Compare the observed ge
 | What you see | What to check |
 | --- | --- |
 | No parent status | Check the Gateway name, namespace, GatewayClass controller and listener name. |
-| `NotAllowedByListeners` | Check the route kind and the listener's namespace policy. For a [selector](../charts/gateway/README.md#public-access), inspect the namespace labels with `kubectl get namespace games --show-labels`. |
+| `NotAllowedByListeners` | Check the route kind and the listener's namespace policy. For a [selector](helm.md#public-access), inspect the namespace labels with `kubectl get namespace games --show-labels`. |
 | `HostnameConflict` | Inspect `conflictedHostnames`. The oldest route keeps a contested name on that listener. Choose a unique name or coordinate with the route owner. |
 | `BackendNotFound` | Confirm the backend name and Service port in the route's namespace. |
 | `Programmed` has not caught up | Check listener binding, replica readiness and [Lease acknowledgements](reference.md#status-and-the-programmed-acknowledgement). |

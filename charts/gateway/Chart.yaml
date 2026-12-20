@@ -2,6 +2,7 @@ apiVersion: v2
 name: qumine-gateway
 description: Route Java and Bedrock players to Minecraft Services by hostname
 home: https://gateway.qumine.io/
+icon: https://gateway.qumine.io/images/logo.png
 sources:
   - https://github.com/qumine/gateway
 type: application

@@ -1,7 +1,8 @@
 ---
 title: Minecraft routing on Kubernetes
-description: Route Minecraft players to separate servers behind one IP. Install QuMine Gateway, configure hostnames, and monitor Java, Bedrock and voice traffic.
+description: Give each Minecraft server its own hostname and share a single public IP. See how QuMine Gateway routes players and connect your first server with Helm.
 template: splash
 hero:
-  tagline: Give each Minecraft server its own hostname. QuMine Gateway routes players to the right Kubernetes Service, even when worlds share the same IP and port.
+  title: Give every world its own address.
+  tagline: Run multiple Minecraft servers on one public IP. QuMine Gateway uses the address a player enters to find the right server in your Kubernetes cluster.
 ---

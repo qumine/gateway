@@ -4,6 +4,9 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+- Switch between two example hostnames on the [homepage](https://gateway.qumine.io/) to see which Kubernetes Service receives each connection.
+- Find the quickstart and Helm guide through the [documentation](https://gateway.qumine.io/docs/). Both READMEs link to the same guides that GitHub Pages publishes from `docs/`.
+
 ## 0.1.0 — 2026-12-20
 
 ### Shared voice
@@ -27,13 +30,13 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ### Operational notes
 
-- [Shared-cluster installs](charts/gateway/README.md#public-access) can restrict route attachment and [monitoring access](docs/monitoring.md#shared-cluster-access). Status permissions now use patch only. Update RBAC with the deployment.
+- [Shared-cluster installs](docs/helm.md#public-access) can restrict route attachment and [monitoring access](docs/monitoring.md#shared-cluster-access). Status permissions now use patch only. Update RBAC with the deployment.
 - Readiness now fails after one unsuccessful check. Helm budgets termination grace for `preStopSeconds` and the session drain. Set `--shutdown-timeout` overrides in whole hours, minutes or seconds.
 - Metrics are served during cache synchronization. Known counters start at zero. Legacy pings that received no reply and failed voice reply writes no longer count as successful responses.
 - The binary uses the standard Go and process collectors. Check dashboards that depended on extended runtime metrics. The chart rejects TCP game ports that overlap metrics or probes.
 - The Helm chart now requires Kubernetes 1.35 or later. Upgrade older clusters before installing or upgrading the chart.
 - For Java 26.4 and 26.4.1 SRV records, route the resolved hostname. Gateway forwards the original address to a ready backend and keeps connection properties out of hostname logs.
-- Install GatewayClass and Gateway before installing the chart. Bedrock currently requires a single gateway replica and an advertised IP. [Installation guide](charts/gateway/README.md)
+- Install GatewayClass and Gateway before installing the chart. Bedrock currently requires a single gateway replica and an advertised IP. [Installation guide](docs/helm.md)
 
 ### Distribution
 

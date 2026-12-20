@@ -9,7 +9,7 @@ Give two Java worlds different hostnames on the same public IP and TCP port. Pla
 
 ## Check the prerequisites
 
-Start with the [quickstart](../README.md#quickstart). For a public server, follow the [public access guide](../charts/gateway/README.md#public-access) first. The example uses the Helm release `edge`, the Gateway `minecraft` and its listener `java`.
+Start with the [quickstart](quickstart.md). For a public server, follow the [public access guide](helm.md#public-access) first. The example uses the Helm release `edge`, the Gateway `minecraft` and its listener `java`.
 
 ```sh
 kubectl -n qumine-system get gateway minecraft

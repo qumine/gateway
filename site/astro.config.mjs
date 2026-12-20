@@ -14,6 +14,9 @@ export default defineConfig({
         Hero: './src/components/Hero.astro',
         SiteTitle: './src/components/SiteTitle.astro',
       },
+      expressiveCode: {
+        defaultProps: { overridesByLang: { 'sh,bash,yaml': { wrap: true } } },
+      },
       customCss: ['./src/styles/theme.css'],
       sidebar: [
         { label: 'Get started', items: ['quickstart', 'helm', 'routing'] },

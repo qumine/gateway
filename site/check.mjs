@@ -23,6 +23,14 @@ for (const file of readdirSync('dist', { recursive: true })) {
   inspect(parse(readFileSync('dist/' + file, 'utf8')), page);
 }
 
+// The repository and chart READMEs are also entry points to the published guides.
+for (const file of ['README.md', 'charts/gateway/README.md']) {
+  const markdown = readFileSync('../' + file, 'utf8');
+  for (const [href] of markdown.matchAll(/https:\/\/gateway\.qumine\.io\/[^)"\s]*/g)) {
+    links.push([new URL(file, site).href, href]);
+  }
+}
+
 const missing = new Set();
 for (const route of ['/', '/docs/']) {
   if (!anchors.has(new URL(route, site).href)) missing.add(route);
