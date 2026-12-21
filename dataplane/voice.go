@@ -112,11 +112,6 @@ func availableVoice(b *routing.Binding, port int32) bool {
 	return b != nil && available(b) && b.Voice != nil && b.Voice.Resolved && slices.Contains(b.VoiceListeners, port)
 }
 
-func paired(b *routing.Binding, i int) bool {
-	addr := b.Voice.Endpoints[i].Addr()
-	return i < len(b.Voice.Media) && b.Voice.Media[i].Addr() == addr && slices.ContainsFunc(b.Backend.Endpoints, func(a netip.AddrPort) bool { return a.Addr() == addr })
-}
-
 // Recheck the active snapshot on both directions, including during a
 // lease lapse, a drain, or route deletion and recreation under the same name.
 func (v *voiceRelay) current(p *voicePeer) bool {
@@ -132,7 +127,7 @@ func (v *voiceRelay) current(p *voicePeer) bool {
 		return false
 	}
 	i := slices.Index(b.Voice.Endpoints, p.target.control)
-	return i >= 0 && paired(b, i) && b.Voice.Media[i] == p.target.media
+	return i >= 0 && b.VoicePaired(i) && b.Voice.Media[i] == p.target.media
 }
 
 func (v *voiceRelay) update(s *routing.Snapshot) {
@@ -142,7 +137,7 @@ func (v *voiceRelay) update(s *routing.Snapshot) {
 			continue
 		}
 		for i, a := range b.Voice.Endpoints {
-			if paired(b, i) {
+			if b.VoicePaired(i) {
 				want[voiceTarget{b.Route, a, b.Voice.Media[i]}] = struct{}{}
 			}
 		}

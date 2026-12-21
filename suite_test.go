@@ -286,7 +286,7 @@ func createRoute(t *testing.T, name string, hostnames []string, opts ...routeOpt
 	return r
 }
 
-func createBackend(t *testing.T, name string, backend *mctest.Backend) {
+func createBackend(t *testing.T, name string, backend *mctest.Backend) *discoveryv1.EndpointSlice {
 	t.Helper()
 	svc := &corev1.Service{
 		Namespace: gamesNS, Name: name,
@@ -311,6 +311,7 @@ func createBackend(t *testing.T, name string, backend *mctest.Backend) {
 		t.Fatalf("creating endpoint slice: %v", err)
 	}
 	t.Cleanup(func() { _ = k8s.Delete(context.Background(), slice) })
+	return slice
 }
 
 func getRoute(t *testing.T, r *gatewayv1alpha1.MinecraftRoute) *gatewayv1alpha1.MinecraftRoute {

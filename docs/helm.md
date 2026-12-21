@@ -71,7 +71,7 @@ Replace the example IP with the actual reachable UDP address. For HTTPS, mount a
 
 `OnJoin` wakes on a join attempt, `OnDiscovery` also wakes on a list refresh, and `Disabled` suppresses both. Wake still requires the route to set `unavailable.wakeOnJoin`. A sleeping player may need to join again after startup.
 
-Before an upgrade, [review and update the MinecraftRoute CRD](upgrades.md) separately. Helm retains the CRD on uninstall. Leave the shared Gateway API CRDs in place.
+Before an upgrade, [review and update the MinecraftRoute CRD](upgrades.md) separately. The updated CRD adds Java, Bedrock and Voice columns to `kubectl get mcroute`. Helm retains the CRD on uninstall. Leave the shared Gateway API CRDs in place.
 
 ## Choosing a release
 

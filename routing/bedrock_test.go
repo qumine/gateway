@@ -282,3 +282,19 @@ func TestNativeBedrockNeverBindsJava(t *testing.T) {
 		t.Fatal("a Bedrock-only backend must never receive Java traffic")
 	}
 }
+
+func TestMixedParentBackendAvailability(t *testing.T) {
+	r := bedrockRoute("srv", []gwapiv1.ParentReference{parent("gw", "")})
+	in := bedrockInput(r)
+	k := key("t1", "srv")
+	// Java stays usable when the Bedrock UDP target or Service port disappears.
+	in.EndpointSlices[k][0].Ports = in.EndpointSlices[k][0].Ports[:2]
+	for _, reason := range []string{"NoReadyEndpoints", "Unresolved"} {
+		s := Build(bedrockOpts, in)
+		got := s.Routes[k].Parents[0].Backends
+		if len(got) != 2 || !got["JavaBackendAvailable"].Status || got["BedrockBackendAvailable"].Status || got["BedrockBackendAvailable"].Reason != reason {
+			t.Fatalf("want ready Java and Bedrock %s, got %+v", reason, got)
+		}
+		in.Services[k].Spec.Ports = in.Services[k].Spec.Ports[:2]
+	}
+}

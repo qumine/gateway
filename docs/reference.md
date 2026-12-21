@@ -44,7 +44,7 @@ The platform team supplies a GatewayClass with controller `gateway.qumine.io/min
 
 ## Status and the Programmed acknowledgement
 
-[Read route status](status.md) before draining a backend. Match each condition to the current generation and check endpoint readiness separately.
+The Java, Bedrock and Voice columns summarize per-protocol backend availability. [Read route status](status.md) before draining a backend. Match each condition to the current generation and check endpoint readiness separately.
 
 ## Running it
 

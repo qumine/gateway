@@ -21,6 +21,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 
 	coordinationv1 "k8s.io/api/coordination/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -231,6 +232,36 @@ func startDeployment(t *testing.T, opts ...func(*Options)) testDeployment {
 	}
 }
 
+func TestEndpointReadinessUpdatesParent(t *testing.T) {
+	needEnvtest(t)
+	t.Parallel()
+	name := unique("availability")
+	slice := createBackend(t, name, mctest.NewBackend(t))
+	r := createRoute(t, name, []string{name + ".example.com"})
+	waitProgrammed(t, r)
+	check := func(want metav1.ConditionStatus, reason string) {
+		eventually(t, reason, func() error {
+			p := ourParent(getRoute(t, r), gwName, listener)
+			if p == nil {
+				return errors.New("missing parent")
+			}
+			if err := expectCondition(p.Conditions, "Programmed", metav1.ConditionTrue, status.ReasonProgrammed, r.Generation); err != nil {
+				return err
+			}
+			return expectCondition(p.Conditions, "JavaBackendAvailable", want, reason, r.Generation)
+		})
+	}
+	check(metav1.ConditionTrue, "Ready")
+	for _, ready := range []bool{false, true} {
+		update(t, slice, func(s *discoveryv1.EndpointSlice) { s.Endpoints[0].Conditions.Ready = &ready })
+		if ready {
+			check(metav1.ConditionTrue, "Ready")
+		} else {
+			check(metav1.ConditionFalse, "NoReadyEndpoints")
+		}
+	}
+}
+
 // The API server test exercises the watch and the published status.
 // status.TestAcknowledged covers expiry and missed renewals on a fake clock.
 func TestProgrammedWaitsForReplicas(t *testing.T) {
@@ -264,6 +295,9 @@ func TestProgrammedWaitsForReplicas(t *testing.T) {
 			return errors.New("no parent status")
 		}
 		if err := expectCondition(p.Conditions, "Accepted", metav1.ConditionTrue, "Accepted", r.Generation); err != nil {
+			return err
+		}
+		if err := expectCondition(p.Conditions, "JavaBackendAvailable", metav1.ConditionFalse, "Drained", r.Generation); err != nil {
 			return err
 		}
 		return expectCondition(p.Conditions, gatewayv1alpha1.RouteConditionProgrammed, metav1.ConditionTrue, status.ReasonProgrammed, previous.Generation)

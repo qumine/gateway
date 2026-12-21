@@ -6,6 +6,7 @@ package routing
 
 import (
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 
@@ -152,6 +153,13 @@ type Binding struct {
 	ReportSequence int64
 }
 
+// VoicePaired reports whether voice control endpoint i has both a media
+// target and a ready Java endpoint at the same address.
+func (b *Binding) VoicePaired(i int) bool {
+	addr := b.Voice.Endpoints[i].Addr()
+	return i < len(b.Voice.Media) && b.Voice.Media[i].Addr() == addr && slices.ContainsFunc(b.Backend.Endpoints, func(a netip.AddrPort) bool { return a.Addr() == addr })
+}
+
 // Backend is a route's backend Service port, resolved to the ready
 // endpoints with their target port.
 type Backend struct {
@@ -220,4 +228,6 @@ type ParentResult struct {
 	// Ports are those on which lookup reaches a listener of this parent for
 	// at least one hostname of the route; none when it is not served.
 	Ports []int32
+	// Backends maps each served protocol's availability condition type to its current value.
+	Backends map[string]Condition
 }
