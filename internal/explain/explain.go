@@ -4,6 +4,7 @@ package explain
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/config"
@@ -27,11 +29,14 @@ import (
 )
 
 type explainQuery struct {
-	opts       routing.Options
-	host       string
-	protocol   gwapiv1.ProtocolType
-	port       int32
-	wakePolicy string
+	opts           routing.Options
+	host           string
+	protocol       gwapiv1.ProtocolType
+	port           int32
+	wakePolicy     string
+	output         string
+	replicas       bool
+	leaseNamespace string
 }
 
 func parseExplain(command string, args []string) (explainQuery, error) {
@@ -44,6 +49,9 @@ func parseExplain(command string, args []string) (explainQuery, error) {
 	o := gateway.DefaultOptions()
 	o.Identity = "explain" // Validate the same scope and policy without needing Pod metadata.
 	fs.StringVar(&o.Gateway, "gateway", "", "Limit routing to namespace/name.")
+	fs.StringVar(&q.output, "output", "text", "Output format (text or json).")
+	fs.BoolVar(&q.replicas, "replicas", false, "Include point-in-time replica Lease evidence.")
+	fs.StringVar(&q.leaseNamespace, "lease-namespace", o.LeaseNamespace, "Namespace to list replica Leases in.")
 	bedrock := fs.Bool("bedrock-enabled", true, "Assume Bedrock advertise addresses are configured.")
 	protocol := fs.String("protocol", "java", "Client protocol (java or bedrock).")
 	fs.Func("port", "Listener port (Java 25565, Bedrock 19132).", func(value string) error {
@@ -70,6 +78,12 @@ func parseExplain(command string, args []string) (explainQuery, error) {
 	q.host = strings.ToLower(strings.TrimSuffix(q.host, "."))
 	if len(validation.IsDNS1123Subdomain(q.host)) != 0 {
 		return q, errors.New("expected a concrete hostname without a port")
+	}
+	if q.output != "json" && q.output != "text" {
+		return q, errors.New("output must be text or json")
+	}
+	if len(validation.IsDNS1123Label(q.leaseNamespace)) != 0 {
+		return q, errors.New("invalid lease namespace")
 	}
 	scope, err := o.Validate()
 	if err != nil {
@@ -121,21 +135,34 @@ func (q explainQuery) run(out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	q.explain(out, *in)
+	return q.explain(out, *in, reader)
+}
+
+func (q explainQuery) explain(out io.Writer, in routing.Input, reader client.Reader) error {
+	d := q.predict(in)
+	if q.replicas {
+		evidence, err := q.readReplicas(context.Background(), reader, d.rv)
+		if err != nil {
+			return err
+		}
+		d.Replicas = evidence
+	}
+	if q.output == "json" {
+		return json.NewEncoder(out).Encode(d)
+	}
+	d.writeText(out)
 	return nil
 }
 
-func (q explainQuery) explain(out io.Writer, in routing.Input) {
+func (q explainQuery) predict(in routing.Input) prediction {
 	s := routing.Build(q.opts, in)
-	scope := "all managed Gateways"
+	d := prediction{Host: q.host, Protocol: q.protocol, Port: q.port, Scope: "all managed Gateways", Bedrock: q.opts.Bedrock}
 	if q.opts.Gateway != nil {
-		scope = q.opts.Gateway.String()
+		d.Scope = q.opts.Gateway.String()
 	}
-	fmt.Fprintf(out, "Prediction for %s on %s port %d (scope %s)\n", q.host, q.protocol, q.port, scope)
-	fmt.Fprintf(out, "Assumed Bedrock support=%t\n", q.opts.Bedrock)
 	p := s.Ports[q.port]
 	if p == nil {
-		fmt.Fprintln(out, "No serving listener on this port in scope.")
+		d.Result = "noServingListener"
 		for i := range in.Gateways {
 			result := s.Gateways[client.ObjectKeyFromObject(&in.Gateways[i])]
 			if result == nil {
@@ -143,87 +170,83 @@ func (q explainQuery) explain(out io.Writer, in routing.Input) {
 			}
 			for _, l := range result.Listeners {
 				if l.Port == q.port {
-					fmt.Fprintln(out, result.Key, l.Name, result.Accepted.Message, l.Accepted.Message, l.Conflicted.Message)
+					d.Diagnostics = append(d.Diagnostics, fmt.Sprint(result.Key, " ", l.Name, " ", result.Accepted.Message, " ", l.Accepted.Message, " ", l.Conflicted.Message))
 				}
 			}
 		}
-		return
+		return d
 	}
-	fmt.Fprintf(out, "Gateway %s owns port %d (%s)\n", p.Gateway, p.Key, p.Protocol)
+	d.Gateway, d.OwnerProtocol = p.Gateway.String(), p.Protocol
 	if p.Protocol != q.protocol {
-		fmt.Fprintln(out, "Protocol mismatch")
-		return
+		d.Result = "protocolMismatch"
+		return d
 	}
 	listener, b, pattern := s.LookupListener(q.port, q.host)
 	if listener == nil {
-		fmt.Fprintln(out, "No listener hostname matches")
-		return
+		d.Result = "noMatchingListener"
+		return d
 	}
-	fmt.Fprintf(out, "Most specific listener %s (hostname %s)\n", listener.Name, cmp.Or(listener.Hostname, "*"))
+	d.Listener, d.ListenerHostname = listener.Name, cmp.Or(listener.Hostname, "*")
+	d.Result = "noMatchingRoute"
 	if b == nil {
-		fmt.Fprintln(out, "No matching route on this listener. No fallback to other listeners.")
-		return
+		return d
 	}
 	for i := range in.Routes {
 		r := &in.Routes[i]
 		if client.ObjectKeyFromObject(r) != b.Route.NamespacedName {
 			continue
 		}
-		fmt.Fprintf(out, "MinecraftRoute %s generation %d matches %s\n", b.Route.NamespacedName, r.Generation, pattern)
-		fmt.Fprintln(out, "Route precedence: exact hostname, then longest wildcard suffix. Older routes win ties.")
-		q.backend(out, r, b)
+		d.Route, d.Generation, d.Pattern, d.rv = b.Route.String(), r.Generation, pattern, r.ResourceVersion
+		d.Backend = q.backend(r, b)
+		d.Result = "eligible"
+		if d.Backend.Drain || d.Backend.Ready == 0 {
+			d.Result = "unavailable"
+		}
 		for _, parent := range s.Routes[b.Route.NamespacedName].Parents {
 			gw, _ := routing.ParentGateway(parent.Ref, r.Namespace)
 			if gw == p.Gateway && slices.Contains(parent.Ports, q.port) && (parent.Ref.SectionName == nil || *parent.Ref.SectionName == listener.Name) {
-				explainAck(out, r, parent.Ref)
+				d.Parents = append(d.Parents, explainAck(r, parent.Ref))
 			}
 		}
-		return
+		break
 	}
+	return d
 }
 
-func (q explainQuery) backend(out io.Writer, r *api.MinecraftRoute, b *routing.Binding) {
+func (q explainQuery) backend(r *api.MinecraftRoute, b *routing.Binding) *backendPrediction {
 	be, port := b.Backend, r.Spec.BackendRef.Port
-	if q.protocol == api.ListenerProtocolBedrock {
+	bedrock := q.protocol == api.ListenerProtocolBedrock
+	if bedrock {
 		be, port = b.Bedrock, *r.Spec.BedrockPort
 	}
-	fmt.Fprintf(out, "Service %s/%s:%d resolved=%t ready endpoints=%d drain=%t\n", r.Namespace, r.Spec.BackendRef.Name, port, be.Resolved, len(be.Endpoints), b.Drain)
-	if !be.Resolved {
-		fmt.Fprintln(out, be.Reason, be.Message)
-	}
-	if b.Drain || len(be.Endpoints) == 0 {
-		fmt.Fprintln(out, "Unavailable for new connections")
-	} else {
-		fmt.Fprintln(out, "Eligible for forwarding (reachability untested)")
-	}
 	wake := b.Unavailable != nil && b.Unavailable.WakeOnJoin
-	if q.protocol == api.ListenerProtocolBedrock {
-		fmt.Fprintf(out, "If unavailable (%s): wake on join=%t discovery=%t, no hold\n", q.wakePolicy, wake && q.wakePolicy != dataplane.Disabled, wake && q.wakePolicy == dataplane.OnDiscovery)
-		return
+	d := &backendPrediction{Service: r.Namespace + "/" + r.Spec.BackendRef.Name, Port: port, Resolved: be.Resolved, Ready: len(be.Endpoints), Drain: b.Drain, WakeOnJoin: wake, Hold: "disabled"}
+	if !be.Resolved {
+		d.Reason, d.Message = be.Reason, be.Message
 	}
-	hold := "disabled"
-	if b.Unavailable != nil && b.Unavailable.HoldTimeout != nil && b.Unavailable.HoldTimeout.Duration > 0 {
-		hold = b.Unavailable.HoldTimeout.Duration.String()
+	if bedrock {
+		d.WakePolicy = q.wakePolicy
+		d.WakeOnJoin = wake && q.wakePolicy != dataplane.Disabled
+		d.WakeOnDiscovery = wake && q.wakePolicy == dataplane.OnDiscovery
+	} else if wakeResponse := b.Unavailable; wakeResponse != nil && wakeResponse.HoldTimeout != nil && wakeResponse.HoldTimeout.Duration > 0 {
+		d.Hold = wakeResponse.HoldTimeout.Duration.String()
 	}
-	fmt.Fprintf(out, "If unavailable: wake on login/transfer=%t, status ping never wakes, hold=%s (subject to client support and capacity)\n", wake, hold)
+	return d
 }
 
-func explainAck(out io.Writer, r *api.MinecraftRoute, ref gwapiv1.ParentReference) {
-	fmt.Fprintf(out, "Observed parent %s", ref.Name)
-	if ref.SectionName != nil {
-		fmt.Fprintf(out, " section=%s", *ref.SectionName)
-	}
-	if ref.Port != nil {
-		fmt.Fprintf(out, " port=%d", *ref.Port)
-	}
+func explainAck(r *api.MinecraftRoute, ref gwapiv1.ParentReference) parentPrediction {
+	d := parentPrediction{Ref: ref}
 	for _, p := range r.Status.Parents {
 		if p.ControllerName != api.ControllerName || !routing.SameParent(p.ParentRef, ref, r.Namespace) {
 			continue
 		}
 		if c := meta.FindStatusCondition(p.Conditions, api.RouteConditionProgrammed); c != nil {
-			fmt.Fprintf(out, " Programmed=%s observedGeneration=%d acknowledged=%t\n", c.Status, c.ObservedGeneration, c.ObservedGeneration == r.Generation)
-			return
+			d.Programmed = string(c.Status)
+			d.ObservedGeneration = &c.ObservedGeneration
+			known := c.Status == metav1.ConditionTrue || c.Status == metav1.ConditionFalse
+			d.Acknowledged = new(known && c.ObservedGeneration == r.Generation)
+			break
 		}
 	}
-	fmt.Fprintln(out, " Programmed missing, acknowledgement unknown")
+	return d
 }

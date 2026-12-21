@@ -349,14 +349,39 @@ func TestAckDurationOncePerGeneration(t *testing.T) {
 		w := &Writer{APIReader: fake.NewClientBuilder().WithScheme(scheme()).Build(), Scope: replica.ScopeFor(nil)}
 		w.acks.reset()
 		r := &gatewayv1alpha1.MinecraftRoute{UID: "u", Generation: 1, ResourceVersion: "100"}
+		w.Dataplane = dataplane.New(dataplane.Options{})
+		q := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[statusKey]())
+		defer q.ShutDown()
+		w.queue = q
+		check := func(count int, age time.Duration) {
+			t.Helper()
+			if n, a := w.pendingAcks(); n != count || a != age {
+				t.Fatalf("pending = %d, %v, want %d, %v", n, a, count, age)
+			}
+		}
+		w.acks.observeRoute(&gatewayv1alpha1.MinecraftRoute{UID: "other-scope", Generation: 1, ResourceVersion: "99"})
 		for range 2 {
 			w.acks.observeRoute(r)
-			synctest.Sleep(3 * time.Second)
+			synctest.Sleep(time.Second)
+			second := &gatewayv1alpha1.MinecraftRoute{UID: "second", Generation: 1, ResourceVersion: "101"}
+			w.acks.observeRoute(second)
+			w.Dataplane.Apply(&routing.Snapshot{Routes: map[types.NamespacedName]*routing.RouteResult{
+				{Name: "world"}:  {Route: routing.RouteRef{UID: r.UID}, Generation: r.Generation},
+				{Name: "second"}: {Route: routing.RouteRef{UID: second.UID}, Generation: second.Generation},
+			}})
+			synctest.Sleep(2 * time.Second)
+			check(2, 3*time.Second)
+			w.acks.forgetRoute(second.UID)
+			check(1, 3*time.Second)
+			w.queue = nil
+			check(0, 0)
+			w.queue = q
 			for range 2 {
 				if ok, err := w.acknowledged(t.Context(), r); err != nil || !ok {
 					t.Fatalf("acknowledged = %v, %v", ok, err)
 				}
 			}
+			check(0, 0)
 			r.Generation++
 			r.ResourceVersion = "101"
 		}

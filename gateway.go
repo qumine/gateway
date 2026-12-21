@@ -555,6 +555,7 @@ func (g *Gateway) listen() ([]httpServer, error) {
 func (g *Gateway) metricsHandler(log *slog.Logger) http.Handler {
 	state := prometheus.NewRegistry()
 	state.MustRegister(
+		g.writer,
 		prometheus.NewGaugeFunc(prometheus.GaugeOpts{
 			Name: "qumine_gateway_serving",
 			Help: "Whether this replica has a live serving lease (1 or 0).",
