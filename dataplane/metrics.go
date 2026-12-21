@@ -63,6 +63,8 @@ var (
 		holdTransferred, holdTimedOut, holdReleased, holdShutdown, holdClientLeft, holdRefused, holdMalformed)
 	wakes = counters("wake_requests_total", "Wake requests before per-route coalescing, not server starts.", "trigger",
 		"java_login", "bedrock_join", "bedrock_discovery")
+	bedrockDrops = counters("bedrock_udp_drops_total", "Bedrock datagrams discarded by the relay.", "reason",
+		"invalid", "stopped", "malformed", "unknown", "unavailable", "dial", "upstream_write", "client_write", "oversized_reply")
 	bedrockJoins = counters("bedrock_joins_total", "Matched Bedrock join attempts by final outcome. Successful signaling waits for UDP binding.", "result",
 		"bound", "expired", "stopped", "limited", "unavailable", "rejected", "malformed", "error")
 	voicePackets = counters("voice_packets_total", "Simple Voice Chat datagrams by forwarding outcome.", "result",

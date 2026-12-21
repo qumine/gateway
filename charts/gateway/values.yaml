@@ -43,6 +43,8 @@ bedrock:
   advertiseAddresses: []
   # Public UDP port in SDP only. Zero uses bedrock.port.
   advertisePort: 0
+  # Cap route-requested join waits at 30s or less. Zero disables waiting.
+  joinWaitTimeout: 0s
   # OnDiscovery also wakes on list refreshes. Disabled suppresses both.
   wakePolicy: OnJoin
   # Same-namespace TLS secret covering the Bedrock hostnames. Empty serves HTTP.

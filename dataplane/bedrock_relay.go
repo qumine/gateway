@@ -247,6 +247,7 @@ func (r *relay) serve() {
 		}
 		backoff = 0
 		if n > maxDatagram || !from.IsValid() {
+			bedrockDrops["invalid"].Inc()
 			continue
 		}
 		r.receive(from, buf[:n])
@@ -272,7 +273,9 @@ func (r *relay) receive(from netip.AddrPort, data []byte) {
 	}
 	r.mu.Unlock()
 	s.touch()
-	_, _ = s.upstream.Write(data)
+	if _, err := s.upstream.Write(data); err != nil {
+		bedrockDrops["upstream_write"].Inc()
+	}
 }
 
 // A pending join has no established session to preserve across reloads.
@@ -285,28 +288,34 @@ func (r *relay) stillReady(p *pending) bool {
 // nil.
 func (r *relay) bindLocked(client, from netip.AddrPort, data []byte) (*session, error) {
 	if r.stopped {
+		bedrockDrops["stopped"].Inc()
 		return nil, nil
 	}
 	ufrag, _, err := nethernet.BindingUsername(data)
 	if err != nil {
+		bedrockDrops["malformed"].Inc()
 		return nil, nil
 	}
 	p := r.pending[ufrag]
 	if p == nil {
+		bedrockDrops["unknown"].Inc()
 		return nil, nil
 	}
 	if !r.stillReady(p) {
 		r.dropPending(ufrag, "unavailable")
+		bedrockDrops["unavailable"].Inc()
 		return nil, nil
 	}
 	upstream, err := r.b.opts.DialUDP(r.hard, p.media.String())
 	if err != nil {
+		bedrockDrops["dial"].Inc()
 		return nil, err
 	}
 	// Apply can replace the snapshot while DialUDP is in progress.
 	if !r.stillReady(p) {
 		_ = upstream.Close()
 		r.dropPending(ufrag, "unavailable")
+		bedrockDrops["unavailable"].Inc()
 		return nil, nil
 	}
 	r.finishPending(ufrag, "bound")
@@ -381,10 +390,13 @@ func (s *session) pump() {
 			return
 		}
 		if n > maxDatagram {
+			bedrockDrops["oversized_reply"].Inc()
 			continue
 		}
 		s.touch()
-		_, _ = s.r.pc.WriteToUDPAddrPort(buf[:n], s.from)
+		if _, err := s.r.pc.WriteToUDPAddrPort(buf[:n], s.from); err != nil {
+			bedrockDrops["client_write"].Inc()
+		}
 	}
 }
 

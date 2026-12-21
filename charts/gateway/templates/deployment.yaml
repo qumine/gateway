@@ -124,6 +124,7 @@ spec:
         {{- if not (has .Values.bedrock.wakePolicy (list "OnJoin" "OnDiscovery" "Disabled")) }}
         {{- fail "bedrock.wakePolicy must be OnJoin, OnDiscovery or Disabled" }}
         {{- end }}
+        - --bedrock-join-wait-timeout={{ .Values.bedrock.joinWaitTimeout | default "0s" }}
         - --bedrock-wake-policy={{ .Values.bedrock.wakePolicy }}
         - --bedrock-advertise-addresses={{ join "," .Values.bedrock.advertiseAddresses }}
         {{- if ne (int .Values.bedrock.advertisePort) 0 }}

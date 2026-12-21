@@ -16,6 +16,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/qumine/gateway/nethernet"
 	"github.com/qumine/gateway/routing"
@@ -394,17 +397,19 @@ func TestBedrockJoinLimits(t *testing.T) {
 
 func TestBedrockWakePolicies(t *testing.T) {
 	for _, p := range []struct {
-		policy string
-		want   int
-	}{{"", 1}, {OnJoin, 1}, {Disabled, 0}, {OnDiscovery, 2}} {
+		policy, route string
+		want          int
+	}{{"", "", 1}, {OnJoin, "", 1}, {Disabled, "", 0}, {OnDiscovery, "", 2},
+		{OnJoin, OnDiscovery, 1}, {OnDiscovery, OnJoin, 1}, {OnDiscovery, Disabled, 0}, {Disabled, OnDiscovery, 0}} {
 		st := newSignalingTest(t, BedrockOptions{WakePolicy: p.policy})
 		b := bedrockBinding("sleeping", false)
 		u := b.Unavailable
+		u.BedrockWakePolicy = p.route
 		u.SleepingMOTD, u.StartupMessage = "Join to start", "Starting now"
 		u.BedrockVersion, u.BedrockProtocol = "26.60", 944
 		st.router.set("play.example.com", b)
 		name, msg := string(u.SleepingMOTD), string(u.StartupMessage)
-		if p.policy == Disabled {
+		if p.want == 0 {
 			name, msg = string(u.MOTD), string(u.DisconnectMessage)
 		}
 		w := st.do("GET", "/v1/join", "play.example.com", "", "")
@@ -497,6 +502,106 @@ func TestBedrockPendingJoinRechecksRoute(t *testing.T) {
 			if len(network.all()) != 0 || len(st.relay.pending) != 0 || st.b.limits.total != 0 {
 				t.Fatal("stale join dialed media or retained its slot")
 			}
+		})
+	}
+}
+
+// Admission and continuation differ during startup. A controller can clear
+// wakeOnJoin and drain together before the endpoint pair becomes ready.
+func TestBedrockJoinWait(t *testing.T) {
+	const host = "sleep.example.com"
+	for _, outcome := range []string{"ready", "timeout", "cancel", "replace", "disabled", "removed", "stopped"} {
+		t.Run(outcome, func(t *testing.T) {
+			st := newSignalingTest(t, BedrockOptions{JoinWaitTimeout: time.Second})
+			b := bedrockBinding("sleep", false)
+			b.Drain = true
+			b.Unavailable.BedrockJoinWaitTimeout = &metav1.Duration{Duration: 10 * time.Second}
+			if outcome == "ready" {
+				b.Unavailable.BedrockJoinWaitTimeout.Duration = 100 * time.Millisecond
+			}
+			st.router.set(host, b)
+			synctest.Test(t, func(t *testing.T) {
+				st.relay.done = make(chan struct{})
+				defer st.relay.stop()
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				req := httptest.NewRequestWithContext(ctx, http.MethodPost, "http://"+host+"/v1/join/1", strings.NewReader(offer))
+				req.Header.Set("Content-Type", "application/sdp")
+				w := httptest.NewRecorder()
+				start := time.Now()
+				done := make(chan struct{})
+				go func() { defer close(done); st.h.ServeHTTP(w, req) }()
+				synctest.Wait()
+				if st.b.waiters.total != 1 {
+					t.Fatal("missing wait reservation")
+				}
+				if outcome == "cancel" {
+					st.b.waiters.perIP = 1
+					other := httptest.NewRecorder()
+					second := httptest.NewRequestWithContext(ctx, http.MethodPost, "http://"+host+"/v1/join/2", strings.NewReader(offer))
+					second.Header.Set("Content-Type", "application/sdp")
+					st.h.ServeHTTP(other, second)
+					if other.Code != 503 || !time.Now().Equal(start) {
+						t.Fatal("over-capacity join waited")
+					}
+				}
+				cur := bedrockBinding("sleep", false)
+				cur.Unavailable.BedrockJoinWaitTimeout = b.Unavailable.BedrockJoinWaitTimeout
+				cur.Unavailable.WakeOnJoin = false
+				switch outcome {
+				case "disabled":
+					cur.Unavailable.BedrockWakePolicy = Disabled
+				case "removed":
+					cur.Unavailable.BedrockJoinWaitTimeout = nil
+				case "stopped":
+					cur.Drain = true
+				case "replace":
+					cur = bedrockBinding("other", true)
+				}
+				st.router.set(host, cur)
+				switch outcome {
+				case "ready":
+					time.Sleep(30 * time.Millisecond)
+					if got := st.do("POST", "/v1/join/2", host, "application/sdp", offer); got.Code != 503 {
+						t.Fatal(got.Code)
+					}
+					if got := st.do("GET", joinPath, "play.example.com", "", ""); got.Header().Get("X-Backend") != "geyser" {
+						t.Fatal("other hostname blocked")
+					}
+					next := *cur
+					next.Bedrock = bedrockBinding("sleep", true).Bedrock
+					st.router.set(host, &next)
+				case "cancel":
+					cancel()
+				}
+				<-done
+				if st.b.waiters.total != 0 {
+					t.Fatal("leaked waiter")
+				}
+				want := 1
+				if outcome == "cancel" {
+					want++ // Even over capacity, the second join can request a wake.
+				}
+				if wakes, _, _ := st.hooks.get(); wakes != want {
+					t.Fatalf("got %d wakes", wakes)
+				}
+				elapsed := time.Since(start)
+				switch outcome {
+				case "ready":
+					reqs, _ := st.backend.received()
+					if w.Code != 200 || len(reqs) != 2 || reqs[1].Method != http.MethodPost {
+						t.Fatalf("status %d requests %d", w.Code, len(reqs))
+					}
+				case "cancel":
+					if elapsed != 0 {
+						t.Fatal("cancellation waited for timer")
+					}
+				default:
+					if w.Code != 503 || (elapsed == time.Second) != (outcome == "timeout") {
+						t.Fatalf("status %d after %v", w.Code, elapsed)
+					}
+				}
+			})
 		})
 	}
 }

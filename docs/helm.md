@@ -119,13 +119,14 @@ replicaCount: 1
 bedrock:
   enabled: true
   advertiseAddresses: ["192.0.2.10"]
+  joinWaitTimeout: 0s
   wakePolicy: OnJoin
   tlsSecretName: minecraft-tls
 ```
 
 Replace the example IP with the actual reachable UDP address. For HTTPS, mount a TLS Secret from the release namespace covering all the Bedrock hostnames. The listener reloads certificate changes. Omit the secret for HTTP. Leave Gateway API listener TLS fields unset. The TLS setting is shared by all Bedrock listeners in the process.
 
-`OnJoin` wakes on a join attempt, `OnDiscovery` also wakes on a list refresh, and `Disabled` suppresses both. Wake still requires the route to set `unavailable.wakeOnJoin`. A sleeping player may need to join again after startup.
+`OnJoin` wakes on a join attempt, `OnDiscovery` also wakes on a list refresh, and `Disabled` suppresses both. Wake still requires the route to set `unavailable.wakeOnJoin`. Routes can restrict these triggers with `spec.unavailable.bedrockWakePolicy`. To allow a [join POST to wait for startup](bedrock.md#wait-for-startup), set `bedrock.joinWaitTimeout` to a positive duration up to 30s and configure the route timeout. Zero disables waiting. Players may need to retry after startup.
 
 Before an upgrade, [review and update the MinecraftRoute CRD](upgrades.md) separately. For routes shared by separate Java and Bedrock Gateways, upgrade both deployments before relying on [per-Gateway activity reports](status.md#counters). Helm retains the CRD on uninstall. Leave the shared Gateway API CRDs in place.
 
