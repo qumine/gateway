@@ -13,7 +13,7 @@ A route asks for holds with `spec.unavailable.holdTimeout`. The operator sets it
    - The client opens a new connection with intent transfer.
    - The gateway forwards that connection like any join, unchanged.
    - The server authenticates the player with Mojang as usual, which is why it must accept transfers (`accepts-transfers=true`, enforced by the runtime from 1.20.5).
-5. **Giving up.** After `holdTimeout`, or when the route stops asking for holds (the server was stopped), disappears or is recreated, the client gets a configuration Disconnect with the route's current `disconnectMessage` (the last one it had, if it disappeared), even if its backend is ready by then.
+5. **Giving up.** After `holdTimeout`, or when the route stops asking for holds (the server was stopped), disappears or is recreated, the client gets a configuration Disconnect with the route's current [unavailable disconnect message](../routes.md#unavailable-response) (the last one it had, if it disappeared), even if its backend is ready by then.
 6. **Shutdown.** A replica that shuts down, or stops serving because its Lease lapsed, transfers its held clients at once, and so a join whose backend dial was still running. They reconnect through the load balancer to another replica, which holds them again.
 
 A join to a sleeping server also counts as a wake request (`wakeOnJoin`), exactly as before. The hold does not change how sleep and activity are measured: a held client is never a counted connection.

@@ -10,6 +10,7 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ### Added
 
+- Customize [unavailable responses](docs/routes.md#unavailable-response) with a Java server icon and capacity, sleeping and startup text for wake-enabled joins, and a Bedrock version and protocol before the first live status. Upgrade the MinecraftRoute CRD before setting these fields.
 - [Monitor backend TCP dials, Java handshake results by intent and route acknowledgement time](docs/monitoring.md) with an importable Grafana dashboard and example Prometheus alerts.
 - [Accept PROXY v2 from trusted TCP proxies](docs/helm.md#incoming-proxy-v2) on Java listeners. This opt-in setting preserves player addresses for hold limits and backend PROXY v2 headers.
 

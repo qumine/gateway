@@ -85,6 +85,9 @@ func TestMinecraftRoute(t *testing.T) {
 		{"wildcard IP address", func(o map[string]any) { set(o, []any{"*.0.113.7"}, "spec", "hostnames") }, "hostnames must be DNS names, not IP addresses"},
 		{"activity reported too often", func(o map[string]any) { set(o, "5s", "spec", "activityReportInterval") }, "activityReportInterval must be between 30s and 1h"},
 		{"hold longer than 10m", func(o map[string]any) { set(o, "15m", "spec", "unavailable", "holdTimeout") }, "holdTimeout must be positive and at most 10m"},
+		{"negative slots", func(o map[string]any) { set(o, int64(-1), "spec", "unavailable", "javaMaxPlayers") }, "spec.unavailable.javaMaxPlayers"},
+		{"remote icon", func(o map[string]any) { set(o, "https://example.com/icon.png", "spec", "unavailable", "javaIcon") }, "spec.unavailable.javaIcon"},
+		{"partial version", func(o map[string]any) { set(o, "26.60", "spec", "unavailable", "bedrockVersion") }, "set bedrockVersion and bedrockProtocol together"},
 		{"zero hold", func(o map[string]any) { set(o, "0s", "spec", "unavailable", "holdTimeout") }, "holdTimeout must be positive and at most 10m"},
 		{"disconnect message with escape character", func(o map[string]any) {
 			set(o, "bye\x1b[2J", "spec", "unavailable", "disconnectMessage")

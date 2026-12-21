@@ -8,7 +8,7 @@ Gateway accepts the Java 1.7+ handshake layout with status, login or transfer in
 
 - The handshake timeout defaults to 10s. Gateway tries up to two ready endpoints starting at random, with a 5s dial timeout each. After dialing, it rechecks the route identity, drain state and endpoint readiness before replaying the original bytes.
 - With `proxyProtocol: V2`, Gateway prepends the client's source and destination addresses. To receive these addresses from a trusted load balancer, configure [incoming PROXY v2](helm.md#incoming-proxy-v2) separately. A clean half-close allows the other direction 30s to finish.
-- Drained, missing or unreachable backends use the [unavailable settings](routes.md#unavailable-response). Status reports the client's protocol, 0/0 players and the configured message. Logins and transfers can request a wake. [Holds](hold.md) default to a maximum of 1,000 per replica.
+- Drained, missing or unreachable backends use the [unavailable settings](routes.md#unavailable-response). Status reports the client's protocol, zero online players, the configured capacity (default zero), message and optional icon. Logins and transfers can request a wake. [Holds](hold.md) default to a maximum of 1,000 per replica.
 - Activity detection expects an encryption response within 16 plain client frames, each at most 32 KiB. Do not rely on it for offline-mode login.
 
 ## Bedrock
@@ -17,7 +17,7 @@ NetherNet clients (26.60+) use HTTP/1.1 or HTTPS. A mismatch between SNI and Hos
 
 | Request | Behavior |
 | --- | --- |
-| `GET /v1/join` | Forward status or return the unavailable MOTD with 0/0 players. The last known version and protocol default to empty and zero. Discovery can wake only with `OnDiscovery` and route opt-in. |
+| `GET /v1/join` | Forward status or return the unavailable MOTD with 0/0 players. Until a live version and protocol are cached, Gateway uses the configured pair (default empty and zero). Discovery can wake only with `OnDiscovery` and route opt-in. |
 | `POST /v1/join/{networkID}` | One opaque ID segment and `application/sdp` required. Invalid paths, oversized bodies and other media types can yield 400, 413 and 415. Unavailable joins or exhausted capacity return 503. |
 | Session setup | Signaling keeps Host and replaces forwarded client address headers with Gateway's own `X-Forwarded-For`. Offers and answers allow at most 200 lines and no NUL. A malformed backend answer yields 502. |
 

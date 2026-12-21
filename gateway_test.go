@@ -152,12 +152,16 @@ func checkGatewayStatus(t *testing.T) {
 func TestHoldUntilUndrained(t *testing.T) {
 	needEnvtest(t)
 	t.Parallel()
+	const icon = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAAAAACPAi4CAAAAG0lEQVR4nO3BgQAAAADDoPlT3+AEVQEAAAB8AxBAAAFGOA0dAAAAAElFTkSuQmCC"
 	name := unique("held")
 	backend := mctest.NewBackend(t)
 	createBackend(t, name, backend)
 	r := createRoute(t, name, []string{name + ".example.com"}, withUnavailable("Sleeping", "Starting.", true),
 		func(r *gatewayv1alpha1.MinecraftRoute) {
 			r.Spec.Drain = true
+			r.Spec.Unavailable.JavaIcon = icon
+			r.Spec.Unavailable.JavaMaxPlayers = 24
+			r.Spec.Unavailable.SleepingMOTD = "Join to start"
 			r.Spec.Unavailable.HoldTimeout = &metav1.Duration{Duration: time.Minute}
 		})
 	waitProgrammed(t, r)
@@ -177,6 +181,10 @@ func TestHoldUntilUndrained(t *testing.T) {
 	// The client serializes them back into its next handshake.
 	const protocol = 779 // Java 26.4.1
 	host := name + ".example.com"
+	res, err := ping(gwAddr, host)
+	if err != nil || res.Status.Favicon != icon || res.Status.Players != (minecraft.StatusPlayers{Max: 24}) || res.Status.Description.Text != "Join to start" || !res.Pong {
+		t.Fatalf("drained status = %+v, %v", res, err)
+	}
 	address := host + "?_id=first&flag&_id=room%2B1&note=a+b%26c"
 	go func() {
 		res, err := mctest.JoinHeld(held, address, 25565, protocol)
