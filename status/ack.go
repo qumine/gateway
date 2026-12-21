@@ -3,7 +3,9 @@ package status
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -43,7 +45,8 @@ type leaseObservation struct {
 	at              time.Time
 	duration        time.Duration // zero: none
 	watermark       string
-	gone            bool // deleted or absent when the list was read
+	open            map[int32]bool // nil for a legacy Lease with no socket report
+	gone            bool           // deleted or absent when the list was read
 }
 
 func (o leaseObservation) liveAt(t time.Time) bool {
@@ -157,7 +160,45 @@ func (a *ackState) observeLeaseLocked(l *coordinationv1.Lease) {
 	if d := l.Spec.LeaseDurationSeconds; d != nil {
 		o.duration = time.Duration(*d) * time.Second
 	}
+	if ports, reported := l.Annotations[replica.AnnotationOpenPorts]; reported {
+		o.open = make(map[int32]bool)
+		for s := range strings.SplitSeq(ports, ",") {
+			if port, err := strconv.ParseUint(s, 10, 16); err == nil && port != 0 {
+				o.open[int32(port)] = true
+			}
+		}
+	}
 	a.leaseObs[l.Name] = o
+}
+
+// routeBinds keeps only sockets confirmed by the writer and each live
+// peer that reports binds. Use the local result directly on the writer,
+// whose own Lease can lag a successful retry.
+func (w *Writer) routeBinds() map[int32]error {
+	// Remember every state used for a status write. A list can see a
+	// transient failure and its recovery before the watch catches up.
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	binds := maps.Clone(w.Dataplane.Binds())
+	w.acks.mu.Lock()
+
+	now := time.Now()
+	for name, o := range w.acks.leaseObs {
+		if name == w.LeaseName || o.open == nil || !o.liveAt(now) {
+			continue
+		}
+		for port := range binds {
+			if !o.open[port] {
+				delete(binds, port)
+			}
+		}
+	}
+	w.acks.mu.Unlock()
+	if w.queue != nil && !maps.Equal(w.binds, binds) {
+		w.socketsChanged(w.queue, w.binds, binds)
+		w.binds = binds
+	}
+	return binds
 }
 
 // listedAfter returns the last Lease list if its read started after t.

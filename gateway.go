@@ -353,6 +353,7 @@ func New(cfg *rest.Config, o Options, log *slog.Logger) (*Gateway, error) {
 	opts := routing.Options{ControllerName: gatewayv1alpha1.ControllerName, Gateway: gateway, Bedrock: len(advertise) > 0}
 	g.writer = &status.Writer{
 		Client: cached, Cache: c, APIReader: direct, Options: opts,
+		LeaseName: replica.LeaseName(o.Identity),
 		Dataplane: g.dp, LeaseNamespace: o.LeaseNamespace, Scope: scope, ReplicaLeaseDuration: o.ReplicaLeaseDuration,
 		WriteFailures: writeFailures.WithLabelValues("status"), WatchFailures: writeFailures.WithLabelValues("watch"),
 		Log: log.With("logger", "status"),
@@ -362,6 +363,7 @@ func New(cfg *rest.Config, o Options, log *slog.Logger) (*Gateway, error) {
 		Client: cached, APIReader: direct, Cache: c,
 		Namespace: o.LeaseNamespace, Identity: o.Identity, PodUID: o.PodUID, Scope: scope,
 		LeaseDuration: o.ReplicaLeaseDuration, RenewInterval: o.ReplicaRenewInterval,
+		Binds:              g.dp.Binds,
 		UnreportedActivity: g.counters.UnreportedActivity,
 		Dataplane:          g.dp, Builds: g.watcher, Log: log.With("logger", "replica"),
 	})

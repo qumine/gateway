@@ -8,7 +8,9 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	coordinationv1 "k8s.io/api/coordination/v1"
@@ -28,6 +30,7 @@ const (
 	LabelReplicaScope   = "gateway.qumine.io/replica-scope"
 	AnnotationScope     = "gateway.qumine.io/scope"
 	AnnotationActivity  = "gateway.qumine.io/unreported-activity"
+	AnnotationOpenPorts = "gateway.qumine.io/open-listener-ports"
 	AnnotationWatermark = "gateway.qumine.io/applied-route-resource-version"
 )
 
@@ -83,6 +86,8 @@ type Options struct {
 	LeaseDuration time.Duration
 	RenewInterval time.Duration
 	Dataplane     Dataplane
+	// Binds returns the latest listener results for route status.
+	Binds func() map[int32]error
 	// UnreportedActivity supplies a bounded hint for peer counter writers.
 	UnreportedActivity func() string
 	// Builds is the watcher; the barrier waits for its next snapshot.
@@ -250,6 +255,24 @@ func (r *Replica) renew(ctx context.Context, st *state, start time.Time) error {
 	return nil
 }
 
+func openPorts(binds map[int32]error) string {
+	var ports []int32
+	for port, err := range binds {
+		if err == nil {
+			ports = append(ports, port)
+		}
+	}
+	slices.Sort(ports)
+	var b strings.Builder
+	for i, port := range ports {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(strconv.Itoa(int(port)))
+	}
+	return b.String()
+}
+
 func (r *Replica) desiredLease(cur *coordinationv1.Lease, watermark uint64, now time.Time) *coordinationv1.Lease {
 	lease := &coordinationv1.Lease{}
 	if cur != nil {
@@ -267,6 +290,18 @@ func (r *Replica) desiredLease(cur *coordinationv1.Lease, watermark uint64, now 
 	lease.Annotations[AnnotationScope] = r.opts.Scope.Name
 	lease.Annotations[AnnotationWatermark] = strconv.FormatUint(watermark, 10)
 	delete(lease.Annotations, AnnotationActivity)
+	delete(lease.Annotations, AnnotationOpenPorts)
+	if r.opts.Binds != nil {
+		lease.Annotations[AnnotationOpenPorts] = openPorts(r.opts.Binds())
+		// A very large listener set must never prevent renewal. An empty
+		// report confirms no sockets, unlike an absent legacy annotation.
+		if validation.ValidateAnnotationsSize(lease.Annotations) != nil {
+			lease.Annotations[AnnotationOpenPorts] = ""
+			if validation.ValidateAnnotationsSize(lease.Annotations) != nil {
+				delete(lease.Annotations, AnnotationOpenPorts)
+			}
+		}
+	}
 	if r.opts.UnreportedActivity != nil {
 		if hint := r.opts.UnreportedActivity(); hint != "" {
 			lease.Annotations[AnnotationActivity] = hint

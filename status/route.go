@@ -57,7 +57,7 @@ func (w *Writer) syncRoute(ctx context.Context, key types.NamespacedName) (time.
 		delete(w.pending, key)
 	}
 	w.mu.Unlock()
-	parents := w.desiredParents(&r, res, ack, w.Dataplane.Binds())
+	parents := w.desiredParents(&r, res, ack, w.routeBinds())
 
 	if !apiequality.Semantic.DeepEqual(parents, r.Status.Parents) {
 		base := r.DeepCopy()
@@ -143,7 +143,7 @@ func (w *Writer) parentEntry(r *gatewayv1alpha1.MinecraftRoute, res *routing.Rou
 		case len(pr.Ports) == 0:
 			reason, msg = ReasonNotProgrammed, "every gateway replica applied this generation; it is not served on this parent"
 		case !served:
-			reason, msg = ReasonNotProgrammed, "every gateway replica applied this generation; no listener socket that serves it on this parent is open"
+			reason, msg = ReasonNotProgrammed, "every gateway replica applied this generation; no listener on this parent is confirmed open across replicas"
 		}
 		set(gatewayv1alpha1.RouteConditionProgrammed, served, reason, msg)
 	}

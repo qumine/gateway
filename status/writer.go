@@ -58,6 +58,7 @@ type Writer struct {
 	Dataplane *dataplane.Dataplane
 	// LeaseNamespace and Scope select the replica Leases.
 	LeaseNamespace string
+	LeaseName      string
 	Scope          replica.Scope
 	// ReplicaLeaseDuration is how long a replica may serve after its last
 	// renewal, also when its Lease is deleted before the writer starts.
@@ -75,6 +76,7 @@ type Writer struct {
 	mu      sync.Mutex
 	queue   workqueue.TypedRateLimitingInterface[statusKey]
 	pending map[types.NamespacedName]bool
+	binds   map[int32]error // last route socket state, including peers
 }
 
 // Most rebuilds only advance activity counters. Compare the fields used
@@ -128,15 +130,12 @@ func (w *Writer) SnapshotApplied(prev, next *routing.Snapshot) {
 	}
 }
 
-// socketsChanged queues the Gateways, and the routes served on a port whose
+// socketsChanged queues routes served on a port whose
 // socket opened or closed, or whose first bind result it sees.
 func (w *Writer) socketsChanged(q workqueue.TypedRateLimitingInterface[statusKey], prev, next map[int32]error) {
 	s := w.Dataplane.Snapshot()
 	if s == nil {
 		return
-	}
-	for k := range s.Gateways {
-		q.Add(statusKey{kindGateway, k})
 	}
 	changed := func(pk int32) bool {
 		was, seen := prev[pk]
@@ -157,9 +156,10 @@ func (w *Writer) Run(ctx context.Context) {
 		workqueue.TypedRateLimitingQueueConfig[statusKey]{Name: "status"})
 	w.acks.reset()
 	w.logged = nil
-	binds := w.Dataplane.Binds()
+
 	w.mu.Lock()
 	w.queue = q
+	w.binds = w.Dataplane.Binds()
 	w.pending = map[types.NamespacedName]bool{}
 	w.mu.Unlock()
 	defer func() {
@@ -198,9 +198,13 @@ func (w *Writer) Run(ctx context.Context) {
 			case <-w.Dataplane.Changed():
 			case <-t.C:
 			}
-			next := w.Dataplane.Binds()
-			w.socketsChanged(q, binds, next)
-			binds = next
+			w.routeBinds()
+			// Gateway listener conditions use local binds, even if a peer masks a change.
+			if s := w.Dataplane.Snapshot(); s != nil {
+				for k := range s.Gateways {
+					q.Add(statusKey{kindGateway, k})
+				}
+			}
 		}
 	}()
 	for w.next(ctx, q) {
@@ -270,6 +274,7 @@ func (w *Writer) watch(ctx context.Context, q workqueue.TypedRateLimitingInterfa
 		}
 		l, _ := o.(*coordinationv1.Lease)
 		w.acks.leaseChanged(l, deleted)
+		w.routeBinds()
 		w.mu.Lock()
 		for k := range w.pending {
 			q.Add(statusKey{kindRoute, k})

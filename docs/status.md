@@ -16,7 +16,11 @@ kubectl -n games get minecraftroute survival -o yaml
 | `PartiallyInvalid` | A listener lost some claims. Inspect `conflictedHostnames`. Losing every claim gives `Accepted=False` with `HostnameConflict`. |
 | `Programmed` | The generation has been acknowledged. True means a hostname reaches a served listener. False (`NotProgrammed`) means the parent is unserved. Neither proves the backend accepts joins. |
 
-GatewayClass reports `Accepted`. Gateway reports `Accepted` and `Programmed`. Each listener also reports `Conflicted`, `ResolvedRefs`, supported kinds and attached route count. The count includes conflicted routes. The status writer checks its own listener sockets when deciding whether a route is served.
+GatewayClass reports `Accepted`. Gateway reports `Accepted` and `Programmed`. Each listener also reports `Conflicted`, `ResolvedRefs`, supported kinds and attached route count. The count includes conflicted routes. Gateway listener conditions describe the elected writer’s sockets.
+
+For route parents, the writer checks its own sockets and the open ports reported on live replica Leases in the same scope. A parent needs at least one matching port open across those replicas. A failed bind can therefore leave one parent at `Programmed=False` while other listeners keep serving. The next successful Lease renewal reports a recovered socket without a route edit. An expired peer drops out after the Lease safety margin and a fresh list.
+
+During a rolling upgrade, older replicas omit the open-port report. They still count for generation acknowledgement, but their sockets cannot be checked. An older writer checks only its own sockets. Finish the rollout before relying on cross-replica socket status.
 
 ## Backend availability
 

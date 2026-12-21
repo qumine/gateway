@@ -18,7 +18,7 @@ Use a concrete hostname without a port. Java defaults to 25565 and Bedrock to 19
 
 The report shows which Gateway owns the port, which listener decides and which effective route hostname wins. A more specific listener can leave a host unmatched. A drained route stays unavailable even with ready endpoints. Wake and hold describe what a real client could trigger. The command never contacts a game server, requests a wake or writes to Kubernetes.
 
-Compare the route generation with the stored parent `Programmed` condition. A current `False` acknowledges the generation but reports that the parent is not serving it. A stale or missing condition cannot confirm a drain. Separate API reads can span updates, and the prediction cannot verify listener sockets, replica health or network reachability.
+Compare the route generation with the stored parent `Programmed` condition. A current `False` acknowledges the generation but can indicate a listener bind failure on just one replica. Other replicas may still serve that parent. A stale or missing condition cannot confirm a drain. Separate API reads can span updates, and the prediction cannot verify listener sockets, replica health or network reachability.
 
 Use the usual kubeconfig or `--kubeconfig PATH`. The caller needs cluster-wide list access to GatewayClasses, Gateways, MinecraftRoutes and Namespaces, plus permission to get referenced Services and list EndpointSlices in their namespaces. A completed explanation exits 0 even for a mismatch. Configuration or API errors exit 1 and invalid arguments exit 2.
 
