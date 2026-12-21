@@ -73,12 +73,8 @@ type routeCounter struct {
 	// resync asks the next flush to match the ticker of an unbound route
 	// with counted sessions to the cached route's activity interval.
 	resync bool
-	// reportBaseline is reportSequence after this replica's last tick: a
-	// higher value means another replica reported in this interval.
-	reportBaseline int64
-
-	// Pending increments.
-	wake, report, activeInc int64
+	*heartbeat
+	wake, activeInc int64
 
 	writing bool
 	// failed is set from a write that ran out its timeout until a write
@@ -117,7 +113,7 @@ func New(opts Options) *Counters {
 func (c *Counters) get(ref routing.RouteRef) *routeCounter {
 	rc := c.routes[ref.UID]
 	if rc == nil {
-		rc = &routeCounter{ref: ref}
+		rc = &routeCounter{ref: ref, heartbeat: &heartbeat{}}
 		c.routes[ref.UID] = rc
 	}
 	return rc
@@ -216,6 +212,9 @@ func (c *Counters) Sync(_, next *routing.Snapshot) {
 			rc.reportBaseline = b.ReportSequence
 		}
 		rc.bound = bound
+		if !bound {
+			rc.syncHeartbeat(nil, 0)
+		}
 		switch {
 		case bound:
 			if rc.interval != c.interval(b) {
@@ -237,6 +236,7 @@ func (c *Counters) Sync(_, next *routing.Snapshot) {
 			continue
 		}
 		rc := c.get(b.Route)
+		rc.syncHeartbeat(next.Routes[b.Route.NamespacedName], b.ReportSequence)
 		rc.bound = true
 		if rc.stopTick == nil {
 			c.startTickerLocked(rc, c.interval(b), b.ReportSequence)
@@ -286,7 +286,7 @@ func (c *Counters) tick(ctx context.Context, rc *routeCounter) {
 	case !rc.bound:
 		// Only the sessions count: this replica cannot tell that the route
 		// is idle.
-	case r != nil && r.Status.Activity != nil && r.Status.Activity.ReportSequence > rc.reportBaseline:
+	case rc.covered(r):
 		// Another replica reported in this interval.
 		rc.reportBaseline = r.Status.Activity.ReportSequence
 	default:
@@ -476,6 +476,7 @@ func (c *Counters) write(ctx context.Context, rc *routeCounter) {
 	ctx, cancel := context.WithTimeoutCause(ctx, writeTimeout, errWriteTimeout)
 	defer cancel()
 	c.mu.Lock()
+	h := rc.heartbeat
 	wake, report, active := rc.wake, rc.report, rc.activeInc
 	retrying, lastCode := !rc.retryAt.IsZero(), rc.lastCode
 	c.mu.Unlock()
@@ -490,10 +491,19 @@ func (c *Counters) write(ctx context.Context, rc *routeCounter) {
 		}
 		if r.UID != rc.ref.UID {
 			// A replacement with the same name must not inherit these counts.
-			c.done(rc, wake, report, active, 0)
+			c.done(rc, h, wake, report, active, 0)
 			return
 		}
-		withActivity := r.Spec.ActivityReportInterval != nil && (report > 0 || active > 0)
+		// Recheck after conflicts. A delayed tick cannot attest to a
+		// new generation or to a binding lost since the tick.
+		c.mu.Lock()
+		current := rc.heartbeat == h
+		c.mu.Unlock()
+		increment := report
+		if !current || r.Generation != h.generation || r.DeletionTimestamp != nil {
+			increment = 0
+		}
+		withActivity := r.Spec.ActivityReportInterval != nil && (increment > 0 || active > 0)
 		if wake == 0 && !withActivity {
 			break // the route does not ask for these increments
 		}
@@ -503,9 +513,11 @@ func (c *Counters) write(ctx context.Context, rc *routeCounter) {
 			if r.Status.Activity == nil {
 				r.Status.Activity = &gatewayv1alpha1.RouteActivity{}
 			}
-			r.Status.Activity.ReportSequence += report
+			h.advance(&r, increment)
 			r.Status.Activity.ActiveSequence += active
-			wroteReport = r.Status.Activity.ReportSequence
+			if increment > 0 {
+				wroteReport = r.Status.Activity.ReportSequence
+			}
 		}
 		err = c.opts.Client.Status().Patch(ctx, &r, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{}))
 		if apierrors.IsConflict(err) {
@@ -516,7 +528,7 @@ func (c *Counters) write(ctx context.Context, rc *routeCounter) {
 	}
 	if apierrors.IsNotFound(err) {
 		// The route disappeared before the read or the status patch.
-		c.done(rc, wake, report, active, 0)
+		c.done(rc, h, wake, report, active, 0)
 		return
 	}
 	if err != nil {
@@ -539,7 +551,7 @@ func (c *Counters) write(ctx context.Context, rc *routeCounter) {
 			code != http.StatusConflict && code != http.StatusTooManyRequests
 		if c.closed && refused {
 			// Retrying a refusal would only hold up the stop.
-			c.doneLocked(rc, wake, report, active, 0)
+			c.doneLocked(rc, h, wake, report, active, 0)
 			return
 		}
 		rc.writing = false
@@ -554,7 +566,7 @@ func (c *Counters) write(ctx context.Context, rc *routeCounter) {
 		rc.retryAt = time.Now().Add(wait)
 		return
 	}
-	c.done(rc, wake, report, active, wroteReport)
+	c.done(rc, h, wake, report, active, wroteReport)
 }
 
 // Transport errors have no API status and use the short retry delay.
@@ -566,18 +578,18 @@ func statusCode(err error) int32 {
 	return 0
 }
 
-func (c *Counters) done(rc *routeCounter, wake, report, active, wroteReport int64) {
+func (c *Counters) done(rc *routeCounter, h *heartbeat, wake, report, active, wroteReport int64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.doneLocked(rc, wake, report, active, wroteReport)
+	c.doneLocked(rc, h, wake, report, active, wroteReport)
 }
 
-func (c *Counters) doneLocked(rc *routeCounter, wake, report, active, wroteReport int64) {
+func (c *Counters) doneLocked(rc *routeCounter, h *heartbeat, wake, report, active, wroteReport int64) {
 	rc.wake -= wake
-	rc.report -= report
+	h.report -= report
 	rc.activeInc -= active
-	if report > 0 && wroteReport > rc.reportBaseline {
-		rc.reportBaseline = wroteReport
+	if report > 0 && wroteReport > h.reportBaseline {
+		h.reportBaseline = wroteReport
 	}
 	rc.writing = false
 	rc.failed = false

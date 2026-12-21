@@ -567,7 +567,9 @@ func TestSecondDeployment(t *testing.T) {
 	})
 	// The first deployment reports the route's activity every 2s.
 	eventually(t, "activity reported", func() error {
-		if a := getRoute(t, r).Status.Activity; a == nil || a.ReportSequence < 1 || a.ActiveSequence != 1 {
+		if a := getRoute(t, r).Status.Activity; a == nil || a.ReportSequence < 1 || a.ActiveSequence != 1 ||
+			len(a.GatewayReports) != 1 || a.GatewayReports[0].Namespace != systemNS ||
+			a.GatewayReports[0].Name != gwName || a.GatewayReports[0].ReportSequence != a.ReportSequence {
 			return fmt.Errorf("activity = %+v", a)
 		}
 		return nil

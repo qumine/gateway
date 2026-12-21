@@ -4,6 +4,10 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+### Activity reporting
+
+- MinecraftRoutes with multiple distinct Gateway parents now track [heartbeats per Gateway](docs/status.md#counters) in `status.activity.gatewayReports`. [Upgrade the CRD](docs/upgrades.md) and all reporting deployments before relying on this field. Single-Gateway routes keep their existing counters.
+
 ### Added
 
 - [Monitoring](docs/monitoring.md) now shows the number and oldest age of pending route acknowledgements. Example alerts cover stalled acknowledgements and listener bind failures.
