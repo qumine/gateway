@@ -522,26 +522,39 @@ func backendConditions(ports []int32, listeners map[int32]*Port, b *Binding) map
 	for _, k := range ports {
 		switch listeners[k].Protocol {
 		case gatewayv1alpha1.ListenerProtocol:
-			out[gatewayv1alpha1.RouteConditionJavaBackendAvailable] = availability(b.Backend, b.Drain)
+			out[gatewayv1alpha1.RouteConditionJavaBackendAvailable] = availability(b.Backend, b.Drain, len(b.Backend.Endpoints))
 		case gatewayv1alpha1.ListenerProtocolBedrock:
-			out[gatewayv1alpha1.RouteConditionBedrockBackendAvailable] = availability(b.Bedrock, b.Drain)
+			out[gatewayv1alpha1.RouteConditionBedrockBackendAvailable] = availability(b.Bedrock, b.Drain, len(b.Bedrock.Endpoints))
 		case gatewayv1alpha1.ListenerProtocolVoice:
-			out[gatewayv1alpha1.RouteConditionVoiceBackendAvailable] = availability(b.Voice, b.Drain)
+			out[gatewayv1alpha1.RouteConditionVoiceBackendAvailable] = voiceAvailability(b)
 		}
 	}
 	return out
 }
 
-func availability(backend *Backend, drain bool) Condition {
+func voiceAvailability(b *Binding) Condition {
+	if !b.Backend.Resolved {
+		return availability(b.Backend, b.Drain, 0)
+	}
+	ready := 0
+	for i := range b.Voice.Endpoints {
+		if b.VoicePaired(i) {
+			ready++
+		}
+	}
+	return availability(b.Voice, b.Drain, ready)
+}
+
+func availability(backend *Backend, drain bool, ready int) Condition {
 	switch {
 	case drain:
 		return Condition{false, "Drained", "the route is drained locally"}
 	case !backend.Resolved:
 		return Condition{false, "Unresolved", backend.Message}
-	case len(backend.Endpoints) == 0:
+	case ready == 0:
 		return Condition{false, "NoReadyEndpoints", "no ready endpoints for this port"}
 	default:
-		return Condition{true, "Ready", fmt.Sprintf("ready endpoints: %d", len(backend.Endpoints))}
+		return Condition{true, "Ready", fmt.Sprintf("ready endpoints: %d", ready)}
 	}
 }
 

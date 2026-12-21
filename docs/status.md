@@ -26,7 +26,7 @@ A parent reports `JavaBackendAvailable`, `BedrockBackendAvailable` or `VoiceBack
 
 | Reason | Meaning |
 | --- | --- |
-| `Ready` (True) | The message counts ready endpoints. Java needs TCP. Bedrock and voice each need paired TCP and UDP targets. |
+| `Ready` (True) | The message counts ready endpoints. Java needs TCP. Bedrock and voice each need paired TCP and UDP targets. A voice target counts only when Java also has a ready endpoint at that IP. |
 | `Drained` (False) | The writer has applied drain locally. This takes precedence over endpoint and reference checks. |
 | `Unresolved` (False) | The Service or required port cannot be resolved for this protocol. |
 | `NoReadyEndpoints` (False) | The Service ports resolve but no ready endpoint supplies the required targets. |

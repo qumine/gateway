@@ -34,3 +34,28 @@ func TestVoiceUsesOnlyTheSelectedListener(t *testing.T) {
 		t.Fatal("removing voice must preserve Java")
 	}
 }
+
+func TestVoiceAvailabilityRequiresJavaAtSameAddress(t *testing.T) {
+	r := route("t1", "srv", 0, []gwapiv1.ParentReference{parent("gw", "voice")}, "world.example")
+	r.Spec.VoiceChatPort = 19132
+	in := bedrockInput(r)
+	in.Gateways[0].Spec.Listeners = append(in.Gateways[0].Spec.Listeners, listener("voice", 24454, withProtocol(api.ListenerProtocolVoice)))
+	k := key("t1", "srv")
+	game := bedrockSlice("10.0.0.1")
+	game.Ports = game.Ports[:1]
+	bridge := bedrockSlice("10.0.0.2", "10.0.0.3")
+	bridge.Ports = bridge.Ports[1:]
+	in.EndpointSlices[k] = append(in.EndpointSlices[k][:0], game, bridge)
+	condition := func() Condition { return Build(bedrockOpts, in).Routes[k].Parents[0].Backends["VoiceBackendAvailable"] }
+	if got := condition(); got.Status || got.Reason != "NoReadyEndpoints" {
+		t.Fatalf("disjoint targets: %+v", got)
+	}
+	game.Endpoints[0].Addresses[0] = "10.0.0.2"
+	if got := condition(); !got.Status || got.Message != "ready endpoints: 1" {
+		t.Fatalf("one shared target: %+v", got)
+	}
+	in.Services[k].Spec.Ports = in.Services[k].Spec.Ports[1:]
+	if got := condition(); got.Status || got.Reason != "Unresolved" {
+		t.Fatalf("missing Java port: %+v", got)
+	}
+}

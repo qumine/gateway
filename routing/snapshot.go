@@ -6,6 +6,7 @@ package routing
 
 import (
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 
@@ -132,6 +133,13 @@ type Binding struct {
 	ActivityInterval time.Duration
 	// ReportSequence is status.activity.reportSequence in the build input.
 	ReportSequence int64
+}
+
+// VoicePaired reports whether voice control endpoint i has both a media
+// target and a ready Java endpoint at the same address.
+func (b *Binding) VoicePaired(i int) bool {
+	addr := b.Voice.Endpoints[i].Addr()
+	return i < len(b.Voice.Media) && b.Voice.Media[i].Addr() == addr && slices.ContainsFunc(b.Backend.Endpoints, func(a netip.AddrPort) bool { return a.Addr() == addr })
 }
 
 // Backend is a route's backend Service port, resolved to the ready
