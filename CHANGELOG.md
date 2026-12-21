@@ -4,6 +4,7 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+- Limit pending Java handshakes and backend dials to 1,024 per replica by default. [Configure optional hold limits](docs/helm.md) per route or peer IP and [monitor refusals](docs/monitoring.md).
 - Java players waiting for the same route and endpoints now share readiness checks on each replica, reducing connection attempts during startup.
 - Linux images now use Chainguard Static and its CA bundle. They still run as `65532:65532`. Custom deployments should use absolute paths for mounted files because the working directory is now `/`. If your kubeconfig relies on system trust, check that the new bundle trusts your API server or specify the cluster CA explicitly.
 - Browse guides, operations, reference and project pages separately. [Helm values](https://gateway.qumine.io/docs/values/) now include types, examples and limits. The [voice guide](docs/voice.md) preserves the local quickstart route.

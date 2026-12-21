@@ -78,6 +78,9 @@ type Options struct {
 	HandshakeTimeout time.Duration
 	DialTimeout      time.Duration
 	ShutdownTimeout  time.Duration
+	MaxPending       int
+	MaxHeldPerIP     int
+	MaxHeldPerRoute  int
 	// MaxHeld bounds the joining players one replica holds at once.
 	MaxHeld int
 	// BedrockAdvertiseAddresses are the IPs Bedrock clients send their
@@ -111,6 +114,7 @@ func DefaultOptions() Options {
 		HandshakeTimeout:     dataplane.DefaultHandshakeTimeout,
 		DialTimeout:          dataplane.DefaultDialTimeout,
 		ShutdownTimeout:      dataplane.DefaultShutdownTimeout,
+		MaxPending:           dataplane.DefaultMaxPending,
 		MaxHeld:              dataplane.DefaultMaxHeld,
 		BedrockMaxSessions:   dataplane.DefaultBedrockMaxSessions,
 		BedrockWakePolicy:    dataplane.OnJoin,
@@ -157,6 +161,9 @@ func (o *Options) Validate() (*types.NamespacedName, error) {
 		if d.value <= 0 {
 			return nil, fmt.Errorf("the %s (%s) must be positive", d.name, d.value)
 		}
+	}
+	if o.MaxPending <= 0 || o.MaxHeldPerIP < 0 || o.MaxHeldPerRoute < 0 {
+		return nil, errors.New("the pending connection limit must be positive and per-IP and per-route hold limits must be nonnegative")
 	}
 	if o.MaxHeld <= 0 {
 		return nil, fmt.Errorf("the held connection limit (%d) must be positive", o.MaxHeld)
@@ -320,6 +327,7 @@ func New(cfg *rest.Config, o Options, log *slog.Logger) (*Gateway, error) {
 	g.dp = dataplane.New(dataplane.Options{BindAddress: o.BindAddress, ShutdownTimeout: o.ShutdownTimeout,
 		Java: dataplane.JavaOptions{
 			HandshakeTimeout: o.HandshakeTimeout, DialTimeout: o.DialTimeout,
+			MaxPending: o.MaxPending, MaxHeldPerIP: o.MaxHeldPerIP, MaxHeldPerRoute: o.MaxHeldPerRoute,
 			MaxHeld: o.MaxHeld, CountDelay: o.CountDelay, Dial: o.Dial, Hooks: g.counters, Log: log.With("logger", "java"),
 		},
 		Bedrock: dataplane.BedrockOptions{

@@ -40,8 +40,9 @@ func counters(name, help, label string, values ...string) map[string]prometheus.
 
 var (
 	connections = counters("connections_total", "Java connections by routing result, including status pings.", "result",
-		resultProxied, resultUnavailable, resultClosed, resultNoRoute, resultMalformed, resultLegacy)
-	holds = counters("holds_total", "Java hold outcomes, including refused attempts.", "outcome",
+		resultProxied, resultUnavailable, resultClosed, resultNoRoute, resultMalformed, resultLegacy, "refused")
+	refusals = counters("java_admission_refusals_total", "Java admission refusals by capacity limit.", "limit", "pending", "held", "held_ip", "held_route")
+	holds    = counters("holds_total", "Java hold outcomes, including refused attempts.", "outcome",
 		holdTransferred, holdTimedOut, holdReleased, holdShutdown, holdClientLeft, holdRefused, holdMalformed)
 	wakes = counters("wake_requests_total", "Wake requests before per-route coalescing, not server starts.", "trigger",
 		"java_login", "bedrock_join", "bedrock_discovery")

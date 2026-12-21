@@ -9,8 +9,9 @@ import (
 	"net"
 	"net/netip"
 	"slices"
-	"sync/atomic"
 	"time"
+
+	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/qumine/gateway/minecraft"
 	"github.com/qumine/gateway/routing"
@@ -39,8 +40,11 @@ type JavaOptions struct {
 	// routes, the status exchange.
 	HandshakeTimeout time.Duration
 	// DialTimeout bounds connecting to one backend endpoint.
-	DialTimeout time.Duration
-	MaxHeld     int
+	DialTimeout     time.Duration
+	MaxPending      int
+	MaxHeld         int
+	MaxHeldPerIP    int
+	MaxHeldPerRoute int
 	// CountDelay replaces the minute a login stays open after its
 	// Encryption Response before it is counted (tests).
 	CountDelay time.Duration
@@ -55,6 +59,7 @@ const defaultDisconnectMessage = "This server is not available right now. Please
 
 // Defaults of the options with flags.
 const (
+	DefaultMaxPending       = 1024
 	DefaultHandshakeTimeout = 10 * time.Second
 	DefaultDialTimeout      = 5 * time.Second
 	DefaultShutdownTimeout  = 30 * time.Second
@@ -70,11 +75,12 @@ const (
 	lingerBytes   = 64 << 10
 )
 
-// Java shares the held-connection limit across all Java listeners of one replica.
+// Java shares admission limits across all Java listeners of one replica.
 type Java struct {
 	router Router
 	opts   JavaOptions
-	held   atomic.Int64
+	held   holdLimits
+	slots  chan struct{}
 	probes holdProbes
 }
 
@@ -87,13 +93,24 @@ func NewJava(router Router, opts JavaOptions) *Java {
 	if opts.Dial == nil {
 		opts.Dial = dialTCP
 	}
-	return &Java{router: router, opts: opts}
+	return &Java{
+		router: router, opts: opts,
+		slots: make(chan struct{}, cmp.Or(opts.MaxPending, DefaultMaxPending)),
+		held:  holdLimits{byIP: make(map[netip.Addr]int), byRoute: make(map[types.UID]int)},
+	}
 }
 
 // ServeConn serves one accepted connection, which the data plane closes
 // when it returns. ctx ends when the data plane shuts down, and hard when the
 // connections still open must end.
 func (j *Java) ServeConn(ctx, hard context.Context, conn net.Conn, port int32) {
+	if p := j.admit(); p != nil {
+		p.serveConn(ctx, hard, conn, port)
+	}
+}
+
+func (j *pendingJava) serveConn(ctx, hard context.Context, conn net.Conn, port int32) {
+	defer j.release()
 	log := j.opts.Log
 	debug := log.Enabled(ctx, slog.LevelDebug)
 	deadline := time.Now().Add(j.opts.HandshakeTimeout)
@@ -201,7 +218,7 @@ func (j *Java) forward(ctx context.Context, port int32, host string, b *routing.
 
 // unavailable answers server list pings with a status, and joins with a
 // hold or a disconnect message.
-func (j *Java) unavailable(ctx context.Context, log *slog.Logger, conn net.Conn, br *bufio.Reader, hs minecraft.Handshake,
+func (j *pendingJava) unavailable(ctx context.Context, log *slog.Logger, conn net.Conn, br *bufio.Reader, hs minecraft.Handshake,
 	port int32, b *routing.Binding) {
 	defer closeGracefully(conn, br)
 	u := b.Unavailable
@@ -248,7 +265,7 @@ func (j *Java) unavailable(ctx context.Context, log *slog.Logger, conn net.Conn,
 
 // serveLegacy answers a pre-1.7 server list ping, read until the deadline
 // already set on conn. Only the 1.6 form names a hostname.
-func (j *Java) serveLegacy(ctx, hard context.Context, log *slog.Logger, conn net.Conn, br *bufio.Reader, port int32) {
+func (j *pendingJava) serveLegacy(ctx, hard context.Context, log *slog.Logger, conn net.Conn, br *bufio.Reader, port int32) {
 	buf := make([]byte, 0, minecraft.MaxLegacyPing)
 	tmp := make([]byte, minecraft.MaxLegacyPing)
 	for len(buf) < minecraft.MaxLegacyPing {

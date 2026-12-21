@@ -64,9 +64,10 @@ All Gateway labels use fixed values. Find a specific route in the logs or its Ku
 
 | Metric with prefix `qumine_gateway_` | Interpretation |
 | --- | --- |
-| `connections_total{result}` | Java only, including status probes. Results are `proxied`, `unavailable`, `closed`, `no_route`, `malformed` and `legacy_answered`. A silent TCP probe counts as malformed. Hostless legacy pings count as closed. |
+| `connections_total{result}` | Java only, including status probes. Results are `proxied`, `unavailable`, `closed`, `no_route`, `malformed`, `refused` and `legacy_answered`. A silent TCP probe admitted to handshake processing counts as malformed. Hostless legacy pings count as closed. |
 | `proxied_connections`, `counted_connections` | Current Java connections and Bedrock sessions, and the subset counted toward activity. Neither is an authenticated player count. |
 | `wake_requests_total{trigger}` | Requests before per-route coalescing. Triggers are `java_login` (including transfers), `bedrock_join` and `bedrock_discovery`. These are not completed starts. |
+| `java_admission_refusals_total{limit}` | `pending` counts early socket refusals (also in `connections_total`). `held`, `held_route` and `held_ip` break down refused holds in that priority order (also in `holds_total`). |
 | `held_connections`, `holds_total{outcome}` | Current Java holds and outcomes. Outcomes are `transferred`, `timed_out`, `released`, `shutdown`, `client_left`, `refused` and `malformed`. |
 | `hold_duration_seconds` | Classic histogram of admitted Java hold time including login, excluding refused attempts and malformed transfer targets. |
 | `bedrock_joins_total{result}` | Matched join POSTs. Immediate outcomes include `malformed`, `unavailable`, `limited`, `rejected` and `error`. Successful signaling waits for a UDP outcome of `bound`, `expired` or `stopped`. Stopped also covers a relay refusing new joins during drain. Canceled attempts before admission are excluded. |

@@ -59,7 +59,7 @@ const halfCloseTimeout = 30 * time.Second
 // proxy sends the backend the PROXY header if the route asks for it and the
 // bytes already read, then copies both directions. For logins it follows
 // the client's frames until the Encryption Response, to count the session.
-func (j *Java) proxy(hard context.Context, log *slog.Logger, client net.Conn, br *bufio.Reader, backend net.Conn, head []byte,
+func (j *pendingJava) proxy(hard context.Context, log *slog.Logger, client net.Conn, br *bufio.Reader, backend net.Conn, head []byte,
 	login bool, b *routing.Binding) {
 	defer backend.Close()
 	abort := sync.OnceFunc(func() {
@@ -85,6 +85,7 @@ func (j *Java) proxy(hard context.Context, log *slog.Logger, client net.Conn, br
 	}
 	_ = backend.SetWriteDeadline(time.Time{})
 
+	j.release()
 	openConnections.Inc()
 	defer openConnections.Dec()
 	count := &countedSession{hooks: j.opts.Hooks, route: b.Route, delay: j.opts.CountDelay}

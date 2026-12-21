@@ -393,6 +393,11 @@ func (d *Dataplane) accept(rs *run, ln net.Listener, port int32) {
 			_ = c.Close()
 			continue
 		}
+		p := d.java.admit()
+		if p == nil {
+			_ = c.Close()
+			continue
+		}
 		rs.conns.Go(func() {
 			defer c.Close()
 			stop := context.AfterFunc(rs.hard, func() {
@@ -400,7 +405,7 @@ func (d *Dataplane) accept(rs *run, ln net.Listener, port int32) {
 				_ = c.Close()
 			})
 			defer stop()
-			d.java.ServeConn(rs.ctx, rs.hard, c, port)
+			p.serveConn(rs.ctx, rs.hard, c, port)
 		})
 	}
 }

@@ -41,7 +41,7 @@ func asksForHolds(b *routing.Binding) bool {
 // replica stopped serving or shuts down) it transfers the client right
 // after the login. It returns false, having read nothing, when the client
 // cannot be held.
-func (j *Java) hold(ctx context.Context, log *slog.Logger, conn net.Conn, br *bufio.Reader, hs minecraft.Handshake,
+func (j *pendingJava) hold(ctx context.Context, log *slog.Logger, conn net.Conn, br *bufio.Reader, hs minecraft.Handshake,
 	port int32, b *routing.Binding, transferNow bool) bool {
 	if !asksForHolds(b) {
 		return false
@@ -50,23 +50,23 @@ func (j *Java) hold(ctx context.Context, log *slog.Logger, conn net.Conn, br *bu
 	if !ok {
 		return false
 	}
-	if n := j.held.Add(1); n > int64(j.opts.MaxHeld) {
-		j.held.Add(-1)
+	release := j.reserveHold(conn.RemoteAddr(), b.Route.UID)
+	if release == nil {
 		holds[holdRefused].Inc()
 		return false
 	}
+	defer release()
 	// A malformed transfer target never enters configuration. Release
 	// its reservation and let the caller send the normal disconnect.
 	transfer, err := hs.TransferPacket(profile)
 	if err != nil {
-		j.held.Add(-1)
 		holds[holdMalformed].Inc()
 		return false
 	}
+	j.release()
 	started := time.Now()
 	heldConnections.Inc()
 	defer func() {
-		j.held.Add(-1)
 		heldConnections.Dec()
 		holdDuration.Observe(time.Since(started).Seconds())
 	}()
@@ -227,7 +227,9 @@ func (j *Java) holdConfiguration(ctx context.Context, conn net.Conn, br *bufio.R
 			}
 			if cur != nil && probe == nil {
 				probe = j.probe(ctx, cur)
-				probed = probe.done
+				if probe != nil {
+					probed = probe.done
+				}
 			}
 		case <-probed:
 			addr := probe.addr
@@ -297,6 +299,13 @@ func (j *Java) probe(ctx context.Context, b *routing.Binding) *holdProbe {
 		p.waiters++
 		return p
 	}
+	// Reusing an in-flight or cached result costs no additional slot.
+	// If full, let this waiter retry on its next poll.
+	select {
+	case j.slots <- struct{}{}:
+	default:
+		return nil
+	}
 	// A single player's departure must not cancel another player's dial.
 	dialCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	p := &holdProbe{
@@ -316,6 +325,7 @@ func (j *Java) probe(ctx context.Context, b *routing.Binding) *holdProbe {
 			_ = backend.Close()
 		}
 		cancel()
+		<-j.slots
 		p.addr = addr
 		close(p.done)
 		time.AfterFunc(time.Until(p.retry), func() { ps.expire(uid, p) })

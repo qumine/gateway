@@ -551,3 +551,44 @@ func stuckSession(ctx, hard context.Context, t *testing.T, readsHandshake bool) 
 	synctest.Wait()
 	return backend, done
 }
+
+func TestPendingJavaCapacity(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		backend := new(mctest.Backend)
+		r := &fakeRouter{b: map[string]*routing.Binding{"play.example.com": binding("play", true), "other.example.com": binding("other", true)}}
+		resume := make(chan struct{})
+		j := NewJava(r, JavaOptions{MaxPending: 1, Hooks: &fakeHooks{}, Log: slog.New(slog.DiscardHandler), Dial: func(ctx context.Context, address string) (net.Conn, error) {
+			<-resume
+			return backend.Dial(ctx, address)
+		}})
+		player := connect(t.Context(), t, j)
+		refused := func() {
+			t.Helper()
+			synctest.Wait()
+			if _, err := connect(t.Context(), t, j).Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
+				t.Fatalf("excess connection: %v, want EOF", err)
+			}
+		}
+		refused()
+		msg := append(mctest.Handshake("play.example.com", 767, minecraft.IntentLogin), mctest.LoginStart("Steve", [16]byte{})...)
+		go func() { _, _ = player.Write(msg) }()
+		refused()
+		close(resume)
+		if _, err := io.ReadFull(player, make([]byte, len(msg))); err != nil {
+			t.Fatal(err)
+		}
+		silent := connect(t.Context(), t, j)
+		refused()
+		response := mctest.EncryptionResponse()
+		go func() { _, _ = player.Write(response) }()
+		echo := make([]byte, len(response))
+		if _, err := io.ReadFull(player, echo); err != nil || !bytes.Equal(echo, response) {
+			t.Fatalf("established session during overload: %x, %v", echo, err)
+		}
+		_ = silent.Close()
+		synctest.Wait()
+		if res, err := mctest.Ping(connect(t.Context(), t, j), "other.example.com", 767); err != nil || !res.Pong {
+			t.Fatalf("other hostname during play: %+v, %v", res, err)
+		}
+	})
+}
