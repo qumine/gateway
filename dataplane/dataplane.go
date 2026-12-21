@@ -72,8 +72,8 @@ type socket struct {
 func New(opts Options) *Dataplane {
 	opts.ShutdownTimeout = cmp.Or(opts.ShutdownTimeout, DefaultShutdownTimeout)
 	d := &Dataplane{opts: opts, wake: make(chan struct{}, 1), changed: make(chan struct{}, 1)}
-	d.java = NewJava(d, opts.Java)
-	d.bedrock = NewBedrock(d, opts.Bedrock)
+	d.java = NewJava(protocolRouter{d, gatewayv1alpha1.ListenerProtocol}, opts.Java)
+	d.bedrock = NewBedrock(protocolRouter{d, gatewayv1alpha1.ListenerProtocolBedrock}, opts.Bedrock)
 	return d
 }
 
@@ -89,6 +89,24 @@ func (d *Dataplane) Snapshot() *routing.Snapshot { return d.snapshot.Load() }
 func (d *Dataplane) Serving() bool {
 	until := d.servingUntil.Load()
 	return until != nil && time.Now().Before(*until)
+}
+
+// A socket can outlive its listener. Check the protocol and hostname
+// against the same snapshot even while sockets are being reconciled.
+type protocolRouter struct {
+	d        *Dataplane
+	protocol gwapiv1.ProtocolType
+}
+
+func (r protocolRouter) Route(port int32, host string) (*routing.Binding, bool) {
+	if !r.d.Serving() {
+		return nil, false
+	}
+	s := r.d.Snapshot()
+	if s == nil || s.Ports[port] == nil || s.Ports[port].Protocol != r.protocol {
+		return nil, true
+	}
+	return s.Lookup(port, host), true
 }
 
 // Route looks a host up, or reports false while not Serving.

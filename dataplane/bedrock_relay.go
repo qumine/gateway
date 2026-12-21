@@ -88,8 +88,8 @@ func (l *sessionLimits) release(ip netip.Addr) {
 // pending is a join the backend answered, waiting for the client's first
 // STUN Binding Request.
 type pending struct {
-	// media is the backend endpoint's UDP address.
-	media netip.AddrPort
+	host string
+	bedrockPair
 	route routing.RouteRef
 	// client is the IP the join came from, which the limits count.
 	client  netip.Addr
@@ -177,15 +177,19 @@ func (r *relay) finishPending(ufrag, result string) {
 	bedrockJoins[result].Inc()
 }
 
+func (r *relay) dropPending(ufrag, result string) {
+	r.b.limits.release(r.pending[ufrag].client)
+	r.finishPending(ufrag, result)
+}
+
 // stop ends registrations and new sessions and drops the pending ones; the
 // socket closes once no session is left.
 func (r *relay) stop() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.stopped = true
-	for ufrag, p := range r.pending {
-		r.finishPending(ufrag, "stopped")
-		r.b.limits.release(p.client)
+	for ufrag := range r.pending {
+		r.dropPending(ufrag, "stopped")
 	}
 	r.closeIfDoneLocked()
 }
@@ -271,6 +275,12 @@ func (r *relay) receive(from netip.AddrPort, data []byte) {
 	_, _ = s.upstream.Write(data)
 }
 
+// A pending join has no established session to preserve across reloads.
+func (r *relay) stillReady(p *pending) bool {
+	b, serving := r.b.router.Route(r.port, p.host)
+	return serving && b != nil && b.Route.UID == p.route.UID && !b.Drain && p.ready(b.Bedrock)
+}
+
 // bindLocked starts a session for a client's first datagram, or returns
 // nil.
 func (r *relay) bindLocked(client, from netip.AddrPort, data []byte) (*session, error) {
@@ -285,9 +295,19 @@ func (r *relay) bindLocked(client, from netip.AddrPort, data []byte) (*session, 
 	if p == nil {
 		return nil, nil
 	}
+	if !r.stillReady(p) {
+		r.dropPending(ufrag, "unavailable")
+		return nil, nil
+	}
 	upstream, err := r.b.opts.DialUDP(r.hard, p.media.String())
 	if err != nil {
 		return nil, err
+	}
+	// Apply can replace the snapshot while DialUDP is in progress.
+	if !r.stillReady(p) {
+		_ = upstream.Close()
+		r.dropPending(ufrag, "unavailable")
+		return nil, nil
 	}
 	r.finishPending(ufrag, "bound")
 	s := &session{r: r, ufrag: ufrag, client: client, from: from, ip: p.client, upstream: upstream,
@@ -314,8 +334,7 @@ func (r *relay) sweep() {
 	r.mu.Lock()
 	for ufrag, p := range r.pending {
 		if !now.Before(p.expires) {
-			r.finishPending(ufrag, "expired")
-			r.b.limits.release(p.client)
+			r.dropPending(ufrag, "expired")
 		}
 	}
 	for _, s := range r.sessions {

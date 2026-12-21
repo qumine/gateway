@@ -21,7 +21,9 @@ NetherNet clients (26.60+) use HTTP/1.1 or HTTPS. A mismatch between SNI and Hos
 | `POST /v1/join/{networkID}` | One opaque ID segment and `application/sdp` required. Invalid paths, oversized bodies and other media types can yield 400, 413 and 415. Unavailable joins or exhausted capacity return 503. |
 | Session setup | Signaling keeps Host and replaces forwarded client address headers with Gateway's own `X-Forwarded-For`. Offers and answers allow at most 200 lines and no NUL. A malformed backend answer yields 502. |
 
-The client has 30s to establish UDP through the advertised address. Gateway drops datagrams above 1500 bytes. Sessions expire after 60s idle. Pending joins count toward both the eight-session limit per signaling IP and the default 10,000 per replica. [Use one Bedrock replica](bedrock.md#replicas).
+The client has 30s to establish UDP through the advertised address. At the first STUN binding request, the hostname must still select the same undrained Bedrock route with the original TCP and UDP endpoint pair ready. Otherwise Gateway drops the pending join and the player must join again.
+
+Gateway drops datagrams above 1500 bytes. Sessions expire after 60s idle. Pending joins count toward both the eight-session limit per signaling IP and the default 10,000 per replica. [Use one Bedrock replica](bedrock.md#replicas).
 
 ## Voice
 

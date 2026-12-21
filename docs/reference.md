@@ -40,7 +40,7 @@ The platform team supplies a GatewayClass with controller `gateway.qumine.io/min
 
 ## Bedrock data plane
 
-[Bedrock signaling and media](connections.md#bedrock) must reach the same replica. See [native and cross-play routes](bedrock.md).
+[Bedrock signaling and media](connections.md#bedrock) must reach the same replica. The selected route and endpoint pair must remain available through the first UDP binding. See [native and cross-play routes](bedrock.md).
 
 ## Status and the Programmed acknowledgement
 

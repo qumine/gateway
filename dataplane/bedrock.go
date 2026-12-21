@@ -268,7 +268,7 @@ func (s *signaling) join(w http.ResponseWriter, req *http.Request, host string, 
 		plain(w, http.StatusBadGateway, "the server sent an invalid answer")
 		return
 	}
-	if err := s.relay.register(req.Context(), ufrag, pending{media: ep, route: cur.Route, client: client}); err != nil {
+	if err := s.relay.register(req.Context(), ufrag, pending{host: host, bedrockPair: ep, route: cur.Route, client: client}); err != nil {
 		s.refuse(req.Context(), w, cur, err)
 		return
 	}
@@ -303,16 +303,16 @@ func (s *signaling) refuse(ctx context.Context, w http.ResponseWriter, route *ro
 
 // Recheck the route after dialing. Both endpoints must still belong to
 // the same binding so signaling and media reach the same backend.
-func (s *signaling) forward(req *http.Request, host string, b *routing.Binding, body []byte) (*signalingResponse, *routing.Binding, netip.AddrPort, string) {
+func (s *signaling) forward(req *http.Request, host string, b *routing.Binding, body []byte) (*signalingResponse, *routing.Binding, bedrockPair, string) {
 	ctx := req.Context()
 	be := b.Bedrock
 	switch {
 	case b.Drain:
-		return nil, b, netip.AddrPort{}, "drained"
+		return nil, b, bedrockPair{}, "drained"
 	case be == nil || !be.Resolved:
-		return nil, b, netip.AddrPort{}, "unresolved"
+		return nil, b, bedrockPair{}, "unresolved"
 	case len(be.Endpoints) == 0 || len(be.Media) != len(be.Endpoints):
-		return nil, b, netip.AddrPort{}, "no ready endpoint"
+		return nil, b, bedrockPair{}, "no ready endpoint"
 	}
 	conn, idx, err := dialEndpoint(ctx, be.Endpoints, s.b.opts.DialTimeout, s.b.opts.Dial)
 	cur, serving := s.b.router.Route(s.port, host)
@@ -320,29 +320,33 @@ func (s *signaling) forward(req *http.Request, host string, b *routing.Binding, 
 		if conn != nil {
 			_ = conn.Close()
 		}
-		return nil, nil, netip.AddrPort{}, "this replica stopped serving during the dial"
+		return nil, nil, bedrockPair{}, "this replica stopped serving during the dial"
 	}
 	if err != nil {
-		return nil, cmp.Or(cur, b), netip.AddrPort{}, "dial failed"
+		return nil, cmp.Or(cur, b), bedrockPair{}, "dial failed"
 	}
-	ep, media := be.Endpoints[idx], be.Media[idx]
-	if cur == nil || cur.Route.UID != b.Route.UID || cur.Drain || !hasPair(cur.Bedrock, ep, media) {
+	pair := bedrockPair{be.Endpoints[idx], be.Media[idx]}
+	if cur == nil || cur.Route.UID != b.Route.UID || cur.Drain || !pair.ready(cur.Bedrock) {
 		_ = conn.Close()
-		return nil, cmp.Or(cur, b), netip.AddrPort{}, "the route changed during the dial"
+		return nil, cmp.Or(cur, b), bedrockPair{}, "the route changed during the dial"
 	}
 	res, err := s.exchange(conn, req, body)
 	if err != nil {
-		return nil, cur, netip.AddrPort{}, "signaling exchange failed"
+		return nil, cur, bedrockPair{}, "signaling exchange failed"
 	}
-	return res, cur, media, ""
+	return res, cur, pair, ""
 }
 
-func hasPair(backend *routing.Backend, signaling, media netip.AddrPort) bool {
-	if backend == nil {
+type bedrockPair struct {
+	signaling, media netip.AddrPort
+}
+
+func (p bedrockPair) ready(backend *routing.Backend) bool {
+	if backend == nil || !backend.Resolved || len(backend.Endpoints) != len(backend.Media) {
 		return false
 	}
-	i := slices.Index(backend.Endpoints, signaling)
-	return i >= 0 && i < len(backend.Media) && backend.Media[i] == media
+	i := slices.Index(backend.Endpoints, p.signaling)
+	return i >= 0 && backend.Media[i] == p.media
 }
 
 // hopHeaders are not forwarded (RFC 9110 §7.6.1), and neither are the
