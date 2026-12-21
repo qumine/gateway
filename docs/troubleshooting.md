@@ -2,6 +2,8 @@
 
 Start with the address the player entered, then check the route and its backend. These commands use the [quickstart](quickstart.md) names. Substitute your release, route and Service names as needed.
 
+With a local gateway binary, run [`gateway explain localhost --gateway qumine-system/minecraft`](reference.md#explain-a-hostname) to check listener selection, ready endpoints and the last route acknowledgement without waking a world.
+
 ## Why can't I join?
 
 ### Connection refused

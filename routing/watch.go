@@ -193,22 +193,40 @@ func (t *Watcher) watch(ctx context.Context) error {
 }
 
 func (t *Watcher) build(ctx context.Context) (*Snapshot, error) {
+	in, err := readInput(ctx, t.cache, t.opts, func(name string) client.ListOption {
+		return client.MatchingFields{sliceServiceIndex: name}
+	})
+	if err != nil {
+		return nil, err
+	}
+	return Build(t.opts, *in), nil
+}
+
+// ReadInput collects Build inputs directly from the API server. The watcher's
+// Service index is local to its cache, so use the equivalent label selector.
+func ReadInput(ctx context.Context, reader client.Reader, opts Options) (*Input, error) {
+	return readInput(ctx, reader, opts, func(name string) client.ListOption {
+		return client.MatchingLabels{discoveryv1.LabelServiceName: name}
+	})
+}
+
+func readInput(ctx context.Context, reader client.Reader, opts Options, selectSlices func(string) client.ListOption) (*Input, error) {
 	var in Input
 	var classes gwapiv1.GatewayClassList
-	if err := t.cache.List(ctx, &classes, client.UnsafeDisableDeepCopy); err != nil {
+	if err := reader.List(ctx, &classes, client.UnsafeDisableDeepCopy); err != nil {
 		return nil, fmt.Errorf("listing GatewayClasses: %w", err)
 	}
 	var gateways gwapiv1.GatewayList
-	if err := t.cache.List(ctx, &gateways, client.UnsafeDisableDeepCopy); err != nil {
+	if err := reader.List(ctx, &gateways, client.UnsafeDisableDeepCopy); err != nil {
 		return nil, fmt.Errorf("listing Gateways: %w", err)
 	}
 	var routes gatewayv1alpha1.MinecraftRouteList
-	if err := t.cache.List(ctx, &routes, client.UnsafeDisableDeepCopy); err != nil {
+	if err := reader.List(ctx, &routes, client.UnsafeDisableDeepCopy); err != nil {
 		return nil, fmt.Errorf("listing MinecraftRoutes: %w", err)
 	}
 	var namespaces metav1.PartialObjectMetadataList
 	namespaces.SetGroupVersionKind(corev1.SchemeGroupVersion.WithKind("NamespaceList"))
-	if err := t.cache.List(ctx, &namespaces, client.UnsafeDisableDeepCopy); err != nil {
+	if err := reader.List(ctx, &namespaces, client.UnsafeDisableDeepCopy); err != nil {
 		return nil, fmt.Errorf("listing Namespaces: %w", err)
 	}
 	in.Classes, in.Gateways, in.Routes = classes.Items, gateways.Items, routes.Items
@@ -221,11 +239,11 @@ func (t *Watcher) build(ctx context.Context) (*Snapshot, error) {
 	served := map[types.NamespacedName]struct{}{}
 	ours := map[string]bool{}
 	for _, c := range classes.Items {
-		ours[c.Name] = c.Spec.ControllerName == t.opts.ControllerName
+		ours[c.Name] = c.Spec.ControllerName == opts.ControllerName
 	}
 	for _, g := range gateways.Items {
 		key := types.NamespacedName{Namespace: g.Namespace, Name: g.Name}
-		if ours[string(g.Spec.GatewayClassName)] && t.opts.Manages(key) {
+		if ours[string(g.Spec.GatewayClassName)] && opts.Manages(key) {
 			served[key] = struct{}{}
 		}
 	}
@@ -241,7 +259,7 @@ func (t *Watcher) build(ctx context.Context) (*Snapshot, error) {
 			continue
 		}
 		var svc corev1.Service
-		switch err := t.cache.Get(ctx, key, &svc, client.UnsafeDisableDeepCopy); {
+		switch err := reader.Get(ctx, key, &svc, client.UnsafeDisableDeepCopy); {
 		case err == nil:
 			in.Services[key] = &svc
 		case client.IgnoreNotFound(err) != nil:
@@ -251,13 +269,13 @@ func (t *Watcher) build(ctx context.Context) (*Snapshot, error) {
 			continue
 		}
 		var slices discoveryv1.EndpointSliceList
-		if err := t.cache.List(ctx, &slices, client.InNamespace(key.Namespace),
-			client.MatchingFields{sliceServiceIndex: key.Name}, client.UnsafeDisableDeepCopy); err != nil {
+		if err := reader.List(ctx, &slices, client.InNamespace(key.Namespace),
+			selectSlices(key.Name), client.UnsafeDisableDeepCopy); err != nil {
 			return nil, fmt.Errorf("listing EndpointSlices of Service %s: %w", key, err)
 		}
 		in.EndpointSlices[key] = slices.Items
 	}
-	return Build(t.opts, in), nil
+	return &in, nil
 }
 
 func hasServedParent[T any](r *gatewayv1alpha1.MinecraftRoute, served map[types.NamespacedName]T) bool {

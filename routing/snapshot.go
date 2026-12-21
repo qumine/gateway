@@ -80,18 +80,18 @@ func (t *ListenerTable) claim(h string, b *Binding) {
 
 // lookup finds the route for a concrete hostname: an exact hostname, else
 // the wildcard with the longest suffix. A wildcard needs a label of its own.
-func (t *ListenerTable) lookup(host string) *Binding {
+func (t *ListenerTable) lookup(host string) (*Binding, string) {
 	if b := t.exact[host]; b != nil {
-		return b
+		return b, host
 	}
 	for rest := host; ; {
 		i := strings.IndexByte(rest, '.')
 		if i <= 0 {
-			return nil
+			return nil, ""
 		}
 		rest = rest[i+1:]
 		if b := t.wildcard[rest]; b != nil {
-			return b
+			return b, rest
 		}
 	}
 }
@@ -101,19 +101,37 @@ const maxHostname = 253
 // Lookup returns the route serving host on a port, or nil. The listener
 // with the most specific matching hostname decides, as in Gateway API.
 func (s *Snapshot) Lookup(k int32, host string) *Binding {
+	_, b, _ := s.lookup(k, host)
+	return b
+}
+
+// LookupListener returns the deciding listener even if it has no route
+// for host. A less specific listener never gets a second chance.
+// The pattern is the effective route hostname after listener intersection.
+func (s *Snapshot) LookupListener(k int32, host string) (*ListenerTable, *Binding, string) {
+	t, b, pattern := s.lookup(k, host)
+	if b != nil && pattern != host {
+		pattern = "*." + pattern
+	}
+	return t, b, pattern
+}
+
+// Return the bare suffix for wildcard matches to keep Lookup allocation-free.
+func (s *Snapshot) lookup(k int32, host string) (*ListenerTable, *Binding, string) {
 	if s == nil || host == "" || len(host) > maxHostname {
-		return nil
+		return nil, nil, ""
 	}
 	p := s.Ports[k]
 	if p == nil {
-		return nil
+		return nil, nil, ""
 	}
 	for _, t := range p.Listeners {
 		if t.Hostname == "" || hostnameMatches(t.Hostname, host) {
-			return t.lookup(host)
+			b, pattern := t.lookup(host)
+			return t, b, pattern
 		}
 	}
-	return nil
+	return nil, nil, ""
 }
 
 // Binding is what the data plane needs to serve a route.

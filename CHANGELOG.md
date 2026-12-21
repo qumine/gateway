@@ -8,6 +8,7 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 - Linux images now use Chainguard Static and its CA bundle. They still run as `65532:65532`. Custom deployments should use absolute paths for mounted files because the working directory is now `/`. If your kubeconfig relies on system trust, check that the new bundle trusts your API server or specify the cluster CA explicitly.
 - Browse guides, operations, reference and project pages separately. [Helm values](https://gateway.qumine.io/docs/values/) now include types, examples and limits. The [voice guide](docs/voice.md) preserves the local quickstart route.
 - Stable releases include grouped notes and a short Discord announcement.
+- [Explain a Java or Bedrock hostname](docs/reference.md#explain-a-hostname) with `gateway explain HOST`. Check routing, endpoint readiness and drain acknowledgement without joining or waking a world.
 
 ## 0.1.0 — 2026-12-20
 

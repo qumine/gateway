@@ -55,6 +55,9 @@ func buildVersion() string {
 }
 
 func run() int {
+	if len(os.Args) > 1 && os.Args[1] == "explain" {
+		return runExplain(os.Args[2:])
+	}
 	o, logs, printVersion, err := parseFlags(os.Args[1:], os.Getenv)
 	if errors.Is(err, flag.ErrHelp) {
 		return 0
@@ -143,6 +146,10 @@ func parseFlags(args []string, getenv func(string) string) (gateway.Options, log
 		identity, _ = os.Hostname()
 	}
 	fs := flag.NewFlagSet("gateway", flag.ContinueOnError)
+	fs.Usage = func() {
+		fmt.Fprintln(fs.Output(), "Usage: gateway [flags] or gateway explain HOST [flags]")
+		fs.PrintDefaults()
+	}
 	fs.StringVar(&o.Gateway, "gateway", "", "Serve only this Gateway, as <namespace>/<name>. Empty serves every Gateway whose GatewayClass names this controller.")
 	fs.StringVar(&o.BindAddress, "bind-address", "", "IP address listener sockets bind to. Empty binds all addresses.")
 	fs.StringVar(&o.MetricsAddress, "metrics-bind-address", o.MetricsAddress, "Address of the metrics endpoint. 0 disables it.")

@@ -2,6 +2,8 @@
 
 The image starts `/gateway`. Helm sets the Gateway scope and supplies additional flags through `extraArgs`. A later occurrence overrides an earlier one. Use `--help` for usage and `--version` to print the build version and exit.
 
+Use [`gateway explain HOST`](reference.md#explain-a-hostname) for a read-only routing prediction. Run `gateway explain --help` for its separate flags.
+
 ## Scope and replica leases
 
 | Flag | Default | Meaning |
