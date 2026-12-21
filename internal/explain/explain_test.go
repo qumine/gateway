@@ -1,4 +1,4 @@
-package main
+package explain
 
 import (
 	"strings"
@@ -59,7 +59,7 @@ func TestExplain(t *testing.T) {
 		{"play.example.org --protocol bedrock --bedrock-wake-policy OnDiscovery", []string{"join=true discovery=true"}},
 	} {
 		t.Run(tc.args, func(t *testing.T) {
-			q, err := parseExplain(strings.Fields(tc.args))
+			q, err := parseExplain("gateway explain", strings.Fields(tc.args))
 			if err != nil {
 				t.Fatal(err)
 			}

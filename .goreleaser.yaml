@@ -19,9 +19,28 @@ builds:
     ldflags: ["-s -w -X main.version={{ .Version }}"]
     mod_timestamp: "{{ .CommitTimestamp }}"
 
-# The binaries ship in the images only.
+  - id: diagnostics
+    main: ./cmd/qumine-gateway
+    binary: qumine-gateway
+    env: [CGO_ENABLED=0]
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: ["-s -w -X main.version={{ .Version }}"]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
 archives:
-  - formats: [none]
+  - id: gateway
+    ids: [gateway]
+    formats: [none]
+  - id: diagnostics
+    ids: [diagnostics]
+    name_template: "qumine-gateway_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files: [LICENSE]
 
 # A snapshot loads one image per platform, its tags suffixed with the
 # architecture; a release pushes one multi-arch image. The release

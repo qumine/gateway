@@ -34,7 +34,7 @@ and publication approval remain the release controls.
 
 Check the MinecraftRoute schema against both hand-written routes and current operator clients. Include instructions for applying the CRD before the controller. Keep the upstream Gateway API prerequisites separate from QuMine's own CRD.
 
-Use `make release-snapshot` with Docker, Buildx, jq and shasum in a clean checkout. This rebuilds the ignored `dist/` directory, checks both local image platforms and verifies checksums for the chart and both manifests. It does not publish anything.
+Use `make release-snapshot` with Docker, Buildx, jq and shasum in a clean checkout. This rebuilds the ignored `dist/` directory, checks both local image platforms and verifies the native diagnostics CLI, plus checksums for all six CLI archives, the chart and both manifests. It does not publish anything.
 
 To rehearse in GitHub Actions before tagging, run `gh workflow run release.yml --ref main` without an approval input. The rehearsal also checks the Linux amd64 and arm64 binaries against the Go advisory database using pinned govulncheck. The release maintainer must resolve reported advisories and repeat the rehearsal. If the advisory service is unavailable, retry when it recovers. A failed check blocks publication.
 

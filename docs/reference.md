@@ -6,12 +6,12 @@ The [latest stable release](https://github.com/qumine/gateway/releases/latest) i
 
 ## Explain a hostname
 
-Run `gateway explain HOST` with the same Gateway scope as the deployment. From a source checkout, substitute `go run ./cmd/gateway` for `gateway`. For the [quickstart](quickstart.md), use the listener port 25565 even when the local port forward uses 25566.
+Use the [standalone CLI or kubectl plugin](releases.md#install-the-diagnostics-cli) with the same Gateway scope as the deployment. For plugin use, replace `qumine-gateway` with `kubectl qumine-gateway`. From source, use `go run ./cmd/qumine-gateway`. The image still supports `gateway explain HOST`. For the [quickstart](quickstart.md), use the listener port 25565 even when the local port forward uses 25566.
 
 ```sh
-gateway explain localhost --gateway qumine-system/minecraft
-gateway explain play.example.org --gateway qumine-system/minecraft --port 25570
-gateway explain bedrock.example.org --gateway qumine-system/minecraft --protocol bedrock
+qumine-gateway explain localhost --gateway qumine-system/minecraft
+qumine-gateway explain play.example.org --gateway qumine-system/minecraft --port 25570
+qumine-gateway explain bedrock.example.org --gateway qumine-system/minecraft --protocol bedrock
 ```
 
 Use a concrete hostname without a port. Java defaults to 25565 and Bedrock to 19132. Omitting `--gateway` models one process serving all managed Gateways, which can change port ownership. The command assumes Bedrock advertise addresses are configured. Pass `--bedrock-enabled=false` if the deployment has none, including when checking Java port conflicts. Match the deployment’s `--bedrock-wake-policy` (default `OnJoin`, also `OnDiscovery` or `Disabled`).
