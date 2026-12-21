@@ -34,6 +34,10 @@ The platform team supplies a GatewayClass with controller `gateway.qumine.io/min
 
 [Java connections](connections.md#java) carry the original handshake to a ready endpoint. An unavailable route can answer pings, request a wake or [hold the player](hold.md).
 
+Each replica shares [Java limits](flags.md#connections-and-shutdown) across listeners. A pending slot covers handshake reading, backend dialing and handshake replay, or the local reply and close. Forwarded sessions and admitted holds release the slot. Players waiting on the same route and endpoints share one slot per readiness probe. If no slot is available, the probe retries on the next tick. At capacity, Gateway closes new sockets before reading a hostname or requesting a wake. Existing sessions continue.
+
+A supported join over a hold limit gets the normal retry message and can still request a wake. Status pings never request a wake. See [Helm configuration](helm.md) and [refusal metrics](monitoring.md).
+
 ## Simple Voice Chat data plane
 
 [Voice limits](connections.md#voice) apply per listener and replica. Use the [bridge guide](voice.md) to add a shared UDP port.

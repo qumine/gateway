@@ -44,6 +44,18 @@ For operator-managed servers, use the class's gateway exposure instead of writin
 
 The chart needs no per-version settings. A ready backend receives the original Java handshake. Starting with [Java 26.4](https://www.minecraft.net/en-us/article/minecraft-java-edition-26-4), match the primary hostname before `?` in `spec.hostnames`. For an SRV redirect, this is the resolved target. The `_o` origin and `_id` properties do not select a route.
 
+## Java admission limits
+
+Each replica accepts up to 1,024 pending Java connections by default. To reserve hold capacity for other worlds, set a per-route limit below the replica total (1,000 by default). For example, add these [flags](flags.md#connections-and-shutdown) to your values.
+
+```yaml
+extraArgs:
+  - --max-pending-connections=1024
+  - --max-held-connections-per-route=250
+```
+
+The optional `--max-held-connections-per-ip` counts the TCP peer across routes. Leave it at zero if a proxy or load balancer hides player addresses. Allow room for multiple players sharing an address when enabling it. Both narrower hold limits default to zero (disabled).
+
 To [hold players during startup](hold.md#who-is-held), set `spec.unavailable.holdTimeout` on the route and enable `accepts-transfers=true` on the backend. Set `spec.unavailable.wakeOnJoin=true` if a controller should start the server. An unrecognized protocol can request a wake and receive the reconnect message.
 
 ## Monitoring

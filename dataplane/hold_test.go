@@ -51,7 +51,7 @@ func TestHoldTransfersOnceTheBackendIsReady(t *testing.T) {
 		// Exercise the earliest transfer-capable client, before packet reports.
 		done := joinHeld(connect(t.Context(), t, j), "Play.Example.com.\x00FML3\x00", 25570, 766)
 		synctest.Sleep(25 * time.Second)
-		if n := j.held.Load(); n != 1 {
+		if n := j.held.total; n != 1 {
 			t.Fatalf("held = %d, want 1", n)
 		}
 		ready := holding("srv", time.Minute)
@@ -69,7 +69,7 @@ func TestHoldTransfersOnceTheBackendIsReady(t *testing.T) {
 			t.Errorf("held join = %+v, want a transfer to play.example.com:25570 after 25.5s and two keep-alives", got.res)
 		}
 		synctest.Wait()
-		if n := j.held.Load(); n != 0 {
+		if n := j.held.total; n != 0 {
 			t.Errorf("held = %d after the transfer", n)
 		}
 		if w, _, _ := hooks.get(); w != 1 {
@@ -83,7 +83,7 @@ func TestHoldsShareReadinessChecks(t *testing.T) {
 		const host = "play.example.com"
 		r := &fakeRouter{b: map[string]*routing.Binding{host: holding("srv", 2*time.Second)}}
 		var dials atomic.Int32
-		j := NewJava(r, JavaOptions{Hooks: &fakeHooks{}, Log: slog.New(slog.DiscardHandler), DialTimeout: time.Minute,
+		j := NewJava(r, JavaOptions{MaxPending: 1, Hooks: &fakeHooks{}, Log: slog.New(slog.DiscardHandler), DialTimeout: time.Minute,
 			Dial: func(ctx context.Context, address string) (net.Conn, error) {
 				if dials.Add(1) == 1 {
 					return nil, errors.New("connection refused")
@@ -101,15 +101,32 @@ func TestHoldsShareReadinessChecks(t *testing.T) {
 		var others [16]<-chan heldResult
 		for i := range others {
 			others[i] = joinHeld(connect(t.Context(), t, j), host, 25565, 777)
+			synctest.Wait()
 		}
+		silent := connect(t.Context(), t, j)
 		synctest.Wait()
 		ready := holding("srv", time.Minute)
 		ready.Backend.Endpoints = []netip.AddrPort{endpoint}
 		r.set(host, ready)
-		// The later cohort polls after the refusal but before the retry.
+		// Skip the first poll while a silent handshake owns the only slot.
+		synctest.Sleep(holdPoll / 2)
+		if dials.Load() != 0 {
+			t.Fatal("probe dialed while saturated")
+		}
+		_ = silent.Close()
+		synctest.Wait()
+		// The later cohort receives a refusal. The first player reuses it.
 		synctest.Sleep(holdPoll)
 		if n := dials.Load(); n != 1 {
 			t.Errorf("dials before retry = %d, want 1", n)
+		}
+		synctest.Sleep(holdPoll + time.Millisecond)
+		j.probes.mu.Lock()
+		probes := j.probes.byRoute[ready.Route.UID]
+		shared := len(probes) == 1 && probes[0].waiters == len(others)+1
+		j.probes.mu.Unlock()
+		if len(j.slots) != 1 || !shared {
+			t.Fatal("all waiters should share the only pending slot")
 		}
 		if got := <-first; got.err != nil || got.res.Host != "" || got.res.Held != 2*time.Second {
 			t.Fatalf("first hold = %+v, want timeout at 2s", got)
@@ -118,6 +135,9 @@ func TestHoldsShareReadinessChecks(t *testing.T) {
 			if got := <-done; got.err != nil || got.res.Host != host || got.res.KeepAlives != 1 {
 				t.Fatalf("later hold = %+v, want keep-alive and transfer", got)
 			}
+		}
+		if len(j.slots) != 0 {
+			t.Error("completed probe retained its pending slot")
 		}
 		if n := dials.Load(); n != 2 {
 			t.Errorf("dials = %d, want one refusal and one shared retry", n)
@@ -192,6 +212,9 @@ func TestHoldWhileProbing(t *testing.T) {
 					synctest.Wait()
 					select {
 					case <-canceled:
+						if len(j.slots) != 0 {
+							t.Error("canceled probe retained its pending slot")
+						}
 					default:
 						t.Error("probe still running after the last hold timed out")
 					}
@@ -300,13 +323,13 @@ func TestHoldEnds(t *testing.T) {
 			c := connect(t.Context(), t, j)
 			done := joinHeld(c, "play.example.com", 25565, 777)
 			synctest.Wait()
-			if n := j.held.Load(); n != 1 {
+			if n := j.held.total; n != 1 {
 				t.Fatalf("held = %d, want 1", n)
 			}
 			_ = c.Close()
 			<-done
 			synctest.Wait()
-			if n := j.held.Load(); n != 0 {
+			if n := j.held.total; n != 0 {
 				t.Errorf("held = %d after the client left", n)
 			}
 		})
@@ -352,7 +375,7 @@ func TestHoldOnlyWhatCanBeHeld(t *testing.T) {
 				t.Errorf("%s: expected one wake on the fallback path", tc.why)
 			}
 		}
-		if j.held.Load() != 0 {
+		if j.held.total != 0 {
 			t.Fatal("nothing may be held")
 		}
 
@@ -414,8 +437,63 @@ func TestHoldIgnoresMalformedLogins(t *testing.T) {
 			t.Errorf("got %d bytes, want the connection closed", len(b))
 		}
 		synctest.Wait()
-		if n := j.held.Load(); n != 0 {
+		if n := j.held.total; n != 0 {
 			t.Errorf("held = %d after a malformed login", n)
 		}
 	})
+}
+
+func TestHoldLimitsShareAliasesAndReleasePeer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := holding("a", time.Minute)
+		r := &fakeRouter{b: map[string]*routing.Binding{"a.example.com": a, "alias.example.com": a, "b.example.com": holding("b", time.Minute)}}
+		j := NewJava(r, JavaOptions{MaxPending: 1, MaxHeldPerRoute: 1, Hooks: &fakeHooks{}, Log: slog.New(slog.DiscardHandler)})
+		c := connect(t.Context(), t, j)
+		first := joinHeld(c, "a.example.com", 25565, 777)
+		synctest.Wait()
+		alias := connect(t.Context(), t, j)
+		if got, err := mctest.JoinHeld(alias, "alias.example.com", 25565, 777); err != nil || !got.LoginDisconnect {
+			t.Fatalf("alias: %+v, %v", got, err)
+		}
+		_ = alias.Close()
+		synctest.Wait()
+		other := connect(t.Context(), t, j)
+		second := joinHeld(other, "b.example.com", 25565, 777)
+		synctest.Wait()
+		if j.held.total != 2 {
+			t.Fatal("second route could not hold a player")
+		}
+		_ = c.Close()
+		_ = other.Close()
+		<-first
+		<-second
+		synctest.Wait()
+		if len(j.held.byRoute)+len(j.held.byIP) != 0 {
+			t.Fatal("released holds retained keys")
+		}
+	})
+}
+
+func TestSharedPeerHoldLimit(t *testing.T) {
+	j := NewJava(nil, JavaOptions{MaxHeldPerIP: 2})
+	reserve := func(addr string) func() {
+		return j.reserveHold(net.TCPAddrFromAddrPort(netip.MustParseAddrPort(addr)), "a")
+	}
+	first := reserve("192.0.2.1:1")
+	second := reserve("192.0.2.1:2")
+	if first == nil || second == nil || reserve("[::ffff:192.0.2.1]:3") != nil {
+		t.Fatal("expected two holds per IP across source ports")
+	}
+	other := reserve("192.0.2.2:1")
+	if other == nil {
+		t.Fatal("another IP was blocked")
+	}
+	first()
+	retry := reserve("192.0.2.1:4")
+	if retry == nil {
+		t.Fatal("released peer slot unavailable")
+	}
+	retry()
+	second()
+	other()
 }
