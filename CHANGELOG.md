@@ -11,6 +11,7 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 ### Added
 
 - [Monitor backend TCP dials, Java handshake results by intent and route acknowledgement time](docs/monitoring.md) with an importable Grafana dashboard and example Prometheus alerts.
+- [Accept PROXY v2 from trusted TCP proxies](docs/helm.md#incoming-proxy-v2) on Java listeners. This opt-in setting preserves player addresses for hold limits and backend PROXY v2 headers.
 
 ### Fixed
 

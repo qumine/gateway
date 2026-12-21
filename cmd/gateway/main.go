@@ -162,11 +162,23 @@ func parseFlags(args []string, getenv func(string) string) (gateway.Options, log
 	fs.DurationVar(&o.LeaderLeaseDuration, "leader-elect-lease-duration", o.LeaderLeaseDuration, "Leader election lease duration.")
 	fs.DurationVar(&o.LeaderRenewDeadline, "leader-elect-renew-deadline", o.LeaderRenewDeadline, "Leader election renew deadline.")
 	fs.DurationVar(&o.LeaderRetryPeriod, "leader-elect-retry-period", o.LeaderRetryPeriod, "Leader election retry period.")
+	fs.Func("java-proxy-v2-trusted-cidrs", "Require PROXY v2 on every Java connection from these comma-separated proxy CIDRs. Reject other peers. A later occurrence replaces the whole list.", func(value string) error {
+		var prefixes []netip.Prefix
+		for part := range strings.SplitSeq(value, ",") {
+			prefix, err := netip.ParsePrefix(strings.TrimSpace(part))
+			if err != nil {
+				return err
+			}
+			prefixes = append(prefixes, prefix)
+		}
+		o.TrustedJavaProxies = prefixes
+		return nil
+	})
 	fs.DurationVar(&o.HandshakeTimeout, "handshake-timeout", o.HandshakeTimeout, "Time a client has to send its handshake (and, for unavailable routes, to finish the status exchange).")
 	fs.DurationVar(&o.DialTimeout, "backend-dial-timeout", o.DialTimeout, "Time to connect to a backend endpoint before answering as unavailable.")
 	fs.DurationVar(&o.ShutdownTimeout, "shutdown-timeout", o.ShutdownTimeout, "Time open connections may continue after the listeners close on shutdown.")
 	fs.IntVar(&o.MaxPending, "max-pending-connections", o.MaxPending, "Concurrent Java handshakes and backend dials per replica.")
-	fs.IntVar(&o.MaxHeldPerIP, "max-held-connections-per-ip", o.MaxHeldPerIP, "Concurrent Java holds per TCP peer IP per replica (0 disables this limit).")
+	fs.IntVar(&o.MaxHeldPerIP, "max-held-connections-per-ip", o.MaxHeldPerIP, "Concurrent Java holds per client IP per replica (0 disables this limit).")
 	fs.IntVar(&o.MaxHeldPerRoute, "max-held-connections-per-route", o.MaxHeldPerRoute, "Concurrent Java holds per MinecraftRoute per replica (0 disables this limit).")
 	fs.IntVar(&o.MaxHeld, "max-held-connections", o.MaxHeld, "Joining players this replica holds at once while their servers start (routes with unavailable.holdTimeout). Further joins get the disconnect message.")
 	fs.Var((*addrList)(&o.BedrockAdvertiseAddresses), "bedrock-advertise-addresses", "Comma-separated IP addresses Bedrock clients reach this gateway's Bedrock listeners at (the LoadBalancer IPs), named in the answers of Bedrock joins. Empty, Bedrock listeners are not accepted. A later occurrence replaces an earlier one.")

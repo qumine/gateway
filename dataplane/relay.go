@@ -76,7 +76,7 @@ func (j *pendingJava) proxy(hard context.Context, log *slog.Logger, client net.C
 	_ = client.SetReadDeadline(time.Time{})
 	first := head
 	if b.ProxyProtocol == gatewayv1alpha1.ProxyProtocolV2 {
-		first = append(proxyproto.HeaderV2(client.RemoteAddr(), client.LocalAddr()), head...)
+		first = append(proxyproto.HeaderV2(j.source, j.destination), head...)
 	}
 	_ = backend.SetWriteDeadline(time.Now().Add(j.opts.DialTimeout))
 	if _, err := backend.Write(first); err != nil {

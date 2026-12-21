@@ -22,6 +22,7 @@ import (
 
 	"github.com/qumine/gateway/mctest"
 	"github.com/qumine/gateway/minecraft"
+	"github.com/qumine/gateway/proxyproto"
 	"github.com/qumine/gateway/routing"
 )
 
@@ -233,27 +234,28 @@ func TestCountedConnections(t *testing.T) {
 	})
 }
 
-func TestUnavailable(t *testing.T) {
-	checkIncrease := func(counter prometheus.Counter, want float64) {
-		t.Helper()
-		var before dto.Metric
-		if err := counter.Write(&before); err != nil {
+func checkIncrease(t *testing.T, counter prometheus.Counter, want float64) {
+	t.Helper()
+	var before dto.Metric
+	if err := counter.Write(&before); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		var after dto.Metric
+		if err := counter.Write(&after); err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() {
-			var after dto.Metric
-			if err := counter.Write(&after); err != nil {
-				t.Fatal(err)
-			}
-			if got := after.GetCounter().GetValue() - before.GetCounter().GetValue(); got != want {
-				t.Errorf("%v increased by %v, want %v", after.Label, got, want)
-			}
-		})
-	}
-	checkIncrease(dialFailures.WithLabelValues("java", "timeout"), 4)
-	checkIncrease(handshakes.WithLabelValues("status", resultUnavailable), 6)
-	checkIncrease(handshakes.WithLabelValues("login", resultUnavailable), 6)
-	checkIncrease(handshakes.WithLabelValues("transfer", resultNoRoute), 1)
+		if got := after.GetCounter().GetValue() - before.GetCounter().GetValue(); got != want {
+			t.Errorf("%v increased by %v, want %v", after.Label, got, want)
+		}
+	})
+}
+
+func TestUnavailable(t *testing.T) {
+	checkIncrease(t, dialFailures.WithLabelValues("java", "timeout"), 4)
+	checkIncrease(t, handshakes.WithLabelValues("status", resultUnavailable), 6)
+	checkIncrease(t, handshakes.WithLabelValues("login", resultUnavailable), 6)
+	checkIncrease(t, handshakes.WithLabelValues("transfer", resultNoRoute), 1)
 	synctest.Test(t, func(t *testing.T) {
 		drained := binding("drained", true)
 		drained.Drain = true
@@ -611,6 +613,111 @@ func TestPendingJavaCapacity(t *testing.T) {
 		synctest.Wait()
 		if res, err := mctest.Ping(connect(t.Context(), t, j), "other.example.com", 767); err != nil || !res.Pong {
 			t.Fatalf("other hostname during play: %+v, %v", res, err)
+		}
+	})
+}
+
+type proxyPeer struct{ net.Conn }
+
+func (proxyPeer) RemoteAddr() net.Addr {
+	return &net.TCPAddr{IP: net.ParseIP("192.0.2.7"), Port: 12345}
+}
+
+func connectProxy(t *testing.T, j *Java) net.Conn {
+	c, s := mctest.Pipe()
+	go func() {
+		defer s.Close()
+		j.ServeConn(t.Context(), t.Context(), proxyPeer{s}, listenerPort)
+	}()
+	t.Cleanup(func() { _ = c.Close() })
+	return c
+}
+
+func TestIncomingProxyV2(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		backend := new(mctest.Backend)
+		up := binding("up", true)
+		up.ProxyProtocol = gatewayv1alpha1.ProxyProtocolV2
+		hooks := new(fakeHooks)
+		r := &fakeRouter{b: map[string]*routing.Binding{"up.example.com": up, "sleep.example.com": holding("sleep", time.Minute)}}
+		j := NewJava(r, JavaOptions{TrustedJavaProxies: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}, MaxHeldPerIP: 1, Hooks: hooks, Dial: backend.Dial, Log: slog.New(slog.DiscardHandler)})
+		header := func(ip string) []byte {
+			return proxyproto.HeaderV2(&net.TCPAddr{IP: net.ParseIP(ip), Port: 43210}, &net.TCPAddr{IP: net.ParseIP("203.0.113.7"), Port: 25570})
+		}
+		c := connectProxy(t, j)
+		ping := mctest.LegacyPing16(78, "up.example.com", 25570)
+		if _, err := c.Write(append(header("198.51.100.1"), ping...)); err != nil {
+			t.Fatal(err)
+		}
+		reply, _ := io.ReadAll(c)
+		if !bytes.Equal(reply, minecraft.LegacyKickPacket(minecraft.LegacyPing{Format: minecraft.Legacy16, ProtocolVersion: 78}, mctest.BackendMOTD)) {
+			t.Fatalf("legacy reply %x", reply)
+		}
+		got := backend.WaitReceived(t, 1, len(ping))
+		if got.Proxy == nil || got.Proxy.Source.String() != "198.51.100.1:43210" || got.Proxy.Destination.String() != "203.0.113.7:25570" || !bytes.Equal(got.Bytes, ping) {
+			t.Fatalf("backend received %+v", got)
+		}
+		r.set("plain.example.com", binding("plain", true))
+		c = connectProxy(t, j)
+		if _, err := c.Write(header("198.51.100.2")); err != nil {
+			t.Fatal(err)
+		}
+		if res, err := mctest.Ping(c, "plain.example.com", 766); err != nil || !res.Pong {
+			t.Fatalf("status %v, err %v", res, err)
+		}
+		if got := backend.WaitReceived(t, 2, 1); got.Proxy != nil {
+			t.Error("incoming header leaked to plain backend")
+		}
+		if wakes, _, _ := hooks.get(); wakes != 0 {
+			t.Fatal("ping requested wake")
+		}
+		for _, ip := range []string{"198.51.100.1", "198.51.100.1", "198.51.100.2"} {
+			c := connectProxy(t, j)
+			if _, err := c.Write(header(ip)); err != nil {
+				t.Fatal(err)
+			}
+			joinHeld(c, "sleep.example.com", 25565, 766)
+			synctest.Wait()
+		}
+		if j.held.total != 2 || j.held.byIP[netip.MustParseAddr("198.51.100.1")] != 1 {
+			t.Fatalf("holds %v", j.held.byIP)
+		}
+	})
+}
+
+func TestIncomingProxyRejectedBeforeRouting(t *testing.T) {
+	// Four rejected inputs and one handshake timeout after a valid header.
+	checkIncrease(t, connections[resultMalformed], 5)
+	checkIncrease(t, handshakes.WithLabelValues("unknown", resultMalformed), 5)
+	synctest.Test(t, func(t *testing.T) {
+		h := proxyproto.HeaderV2(&net.TCPAddr{IP: net.IPv4(198, 51, 100, 1)}, &net.TCPAddr{IP: net.IPv4(203, 0, 113, 1)})
+		login := mctest.Handshake("sleep.example.com", 766, minecraft.IntentLogin)
+		trusted := []netip.Prefix{netip.MustParsePrefix("192.0.2.7/32")}
+		for _, tc := range []struct {
+			name   string
+			peers  []netip.Prefix
+			prefix []byte
+		}{
+			{"untrusted", []netip.Prefix{netip.MustParsePrefix("198.51.100.0/24")}, h},
+			{"plain", trusted, nil}, {"malformed", trusted, bytes.Repeat([]byte{1}, 16)}, {"disabled", nil, h},
+		} {
+			j := NewJava(nil, JavaOptions{TrustedJavaProxies: tc.peers, Log: slog.New(slog.DiscardHandler)})
+			c := connectProxy(t, j)
+			_, _ = c.Write(append(tc.prefix, login...))
+			if b, _ := io.ReadAll(c); len(b) != 0 {
+				t.Errorf("%s: reply %x", tc.name, b)
+			}
+		}
+		j := NewJava(nil, JavaOptions{TrustedJavaProxies: trusted, Log: slog.New(slog.DiscardHandler)})
+		c := connectProxy(t, j)
+		start := time.Now()
+		synctest.Sleep(9 * time.Second)
+		if _, err := c.Write(h); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.ReadAll(c)
+		if time.Since(start) != DefaultHandshakeTimeout {
+			t.Fatal("header reset handshake deadline")
 		}
 	})
 }

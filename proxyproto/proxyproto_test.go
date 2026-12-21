@@ -1,6 +1,8 @@
 package proxyproto
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/hex"
 	"net"
 	"net/netip"
@@ -29,6 +31,35 @@ func TestHeaderV2(t *testing.T) {
 		h := HeaderV2(tc.src, tc.dst)
 		if got := hex.EncodeToString(h); got != "0d0a0d0a000d0a515549540a"+tc.want {
 			t.Errorf("%s: header = %s\nwant                   0d0a0d0a000d0a515549540a%s", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestReadV2(t *testing.T) {
+	src, dst := tcp("[2001:db8::1]:50000"), tcp("[2001:db8::2]:25565")
+	h := HeaderV2(src, dst)
+	h[15] += 4
+	r := bufio.NewReader(bytes.NewReader(append(h, 0xee, 0, 1, 42, 0xfe)))
+	s, d, err := ReadV2(r)
+	if err != nil || s.String() != src.String() || d.String() != dst.String() {
+		t.Fatalf("addresses %v -> %v, err %v", s, d, err)
+	}
+	if b, err := r.ReadByte(); err != nil || b != 0xfe {
+		t.Fatal("lost first Minecraft byte")
+	}
+	for _, bad := range [][]byte{
+		h[:15], h[:30], h, append(h, 0xee, 0, 2, 42),
+	} {
+		if _, _, err := ReadV2(bufio.NewReader(bytes.NewReader(bad))); err == nil {
+			t.Errorf("accepted %x", bad)
+		}
+	}
+	for offset, value := range map[int]byte{0: 0, 12: verCmdLocal, 13: 0x22, 15: 35} {
+		bad := bytes.Clone(h)
+		bad[15] = addrLenV6
+		bad[offset] = value
+		if _, _, err := ReadV2(bufio.NewReader(bytes.NewReader(bad))); err == nil {
+			t.Errorf("accepted %x", bad)
 		}
 	}
 }

@@ -44,6 +44,19 @@ For operator-managed servers, use the class's gateway exposure instead of writin
 
 The chart needs no per-version settings. A ready backend receives the original Java handshake. Starting with [Java 26.4](https://www.minecraft.net/en-us/article/minecraft-java-edition-26-4), match the primary hostname before `?` in `spec.hostnames`. For an SRV redirect, this is the resolved target. The `_o` origin and `_id` properties do not select a route.
 
+## Incoming PROXY v2
+
+If a TCP load balancer sends PROXY v2, list its **immediate peer addresses as seen by the Pod**. Replace these example networks with the narrowest ranges dedicated to those proxies.
+
+```yaml
+extraArgs:
+  - --java-proxy-v2-trusted-cidrs=192.0.2.7/32,2001:db8::7/128
+```
+
+This requires a TCP PROXY v2 header on **every Java connection**. Direct clients and plain port forwards will fail. Coordinate the change with the load balancer and use a separate deployment for direct players. Bedrock and voice are unchanged.
+
+Anyone connecting from a trusted address can assert a player IP. Restrict access to the proxies and check for source NAT before enabling this setting. If direct clients appear under the same node address as the proxy, keep the feature disabled until you can distinguish them. Omit the flag to restore plain Java connections.
+
 ## Java admission limits
 
 Each replica accepts up to 1,024 pending Java connections by default. To reserve hold capacity for other worlds, set a per-route limit below the replica total (1,000 by default). For example, add these [flags](flags.md#connections-and-shutdown) to your values.
@@ -54,7 +67,7 @@ extraArgs:
   - --max-held-connections-per-route=250
 ```
 
-The optional `--max-held-connections-per-ip` counts the TCP peer across routes. Leave it at zero if a proxy or load balancer hides player addresses. Allow room for multiple players sharing an address when enabling it. Both narrower hold limits default to zero (disabled).
+The optional `--max-held-connections-per-ip` counts the PROXY source IP when enabled and otherwise the TCP peer across routes. Leave it at zero if a proxy or load balancer hides player addresses. Allow room for multiple players sharing an address when enabling it. Both narrower hold limits default to zero (disabled).
 
 To [hold players during startup](hold.md#who-is-held), set `spec.unavailable.holdTimeout` on the route and enable `accepts-transfers=true` on the backend. Set `spec.unavailable.wakeOnJoin=true` if a controller should start the server. An unrecognized protocol can request a wake and receive the reconnect message.
 
