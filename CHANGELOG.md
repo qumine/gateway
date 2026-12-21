@@ -4,6 +4,8 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+## 0.4.0 — 2026-12-21
+
 ### Activity reporting
 
 - MinecraftRoutes with multiple distinct Gateway parents now track [heartbeats per Gateway](docs/status.md#counters) in `status.activity.gatewayReports`. [Upgrade the CRD](docs/upgrades.md) and all reporting deployments before relying on this field. Single-Gateway routes keep their existing counters.
@@ -21,6 +23,12 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 ### Performance
 
 - Gateway reuses validation results for unchanged Java server icons, reducing CPU and memory allocations when routes or endpoints change.
+
+### Upgrade notes
+
+- [Apply the MinecraftRoute CRD before upgrading Gateway](docs/upgrades.md). Helm skips existing CRDs on upgrade. Existing routes need no edits.
+- Java stays enabled and Bedrock join waiting stays off by default. Waiting needs both a positive Helm `bedrock.joinWaitTimeout` and a route timeout. It has not been tested with real Bedrock clients yet.
+- Bedrock still requires one replica. To scale Java, use [separate releases](docs/helm.md#separate-java-and-bedrock-releases).
 
 ## 0.3.1 — 2026-12-21
 
