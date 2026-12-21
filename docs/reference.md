@@ -4,6 +4,24 @@ Look up [Helm values](https://gateway.qumine.io/docs/values/), [chart defaults](
 
 The [latest stable release](https://github.com/qumine/gateway/releases/latest) is available as `ghcr.io/qumine/gateway:latest`. Install the matching chart from `oci://ghcr.io/qumine/charts/qumine-gateway`. See [how Helm selects an image](helm.md#choosing-a-release).
 
+## Explain a hostname
+
+Run `gateway explain HOST` with the same Gateway scope as the deployment. From a source checkout, substitute `go run ./cmd/gateway` for `gateway`. For the [quickstart](quickstart.md), use the listener port 25565 even when the local port forward uses 25566.
+
+```sh
+gateway explain localhost --gateway qumine-system/minecraft
+gateway explain play.example.org --gateway qumine-system/minecraft --port 25570
+gateway explain bedrock.example.org --gateway qumine-system/minecraft --protocol bedrock
+```
+
+Use a concrete hostname without a port. Java defaults to 25565 and Bedrock to 19132. Omitting `--gateway` models one process serving all managed Gateways, which can change port ownership. The command assumes Bedrock advertise addresses are configured. Pass `--bedrock-enabled=false` if the deployment has none, including when checking Java port conflicts. Match the deployment’s `--bedrock-wake-policy` (default `OnJoin`, also `OnDiscovery` or `Disabled`).
+
+The report shows which Gateway owns the port, which listener decides and which effective route hostname wins. A more specific listener can leave a host unmatched. A drained route stays unavailable even with ready endpoints. Wake and hold describe what a real client could trigger. The command never contacts a game server, requests a wake or writes to Kubernetes.
+
+Compare the route generation with the stored parent `Programmed` condition. A current `False` acknowledges the generation but reports that the parent is not serving it. A stale or missing condition cannot confirm a drain. Separate API reads can span updates, and the prediction cannot verify listener sockets, replica health or network reachability.
+
+Use the usual kubeconfig or `--kubeconfig PATH`. The caller needs cluster-wide list access to GatewayClasses, Gateways, MinecraftRoutes and Namespaces, plus permission to get referenced Services and list EndpointSlices in their namespaces. A completed explanation exits 0 even for a mismatch. Configuration or API errors exit 1 and invalid arguments exit 2.
+
 ## Architecture
 
 The platform team supplies a GatewayClass with controller `gateway.qumine.io/minecraft` and a Gateway with named listeners. A MinecraftRoute connects listeners to a Service in the route's namespace. Every replica watches routes and EndpointSlices. One elected replica reports conditions.

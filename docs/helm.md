@@ -8,6 +8,8 @@ Use Kubernetes 1.35+, Helm 3.8+ and kubectl. The default Service can create a pu
 
 Follow the [quickstart](quickstart.md) to check the upstream GatewayClass and Gateway CRDs and install an internal Service. Helm installs the MinecraftRoute CRD, creates the GatewayClass and the Gateway named `minecraft`, and deploys the gateway Pods and Service. For a separate image pull, see [the latest stable release](#choosing-a-release).
 
+To [explain a hostname](reference.md#explain-a-hostname), pass the release namespace and Gateway name to the CLI, for example `gateway explain localhost --gateway qumine-system/minecraft --bedrock-enabled=false` for the Java quickstart.
+
 ## Public access
 
 By default all namespaces can attach routes. On a shared cluster, have the cluster administrator label the namespaces allowed to publish routes. Reserve permission to change that label for administrators. The selector applies to Java, Bedrock and voice.
