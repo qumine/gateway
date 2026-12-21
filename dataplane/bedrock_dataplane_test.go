@@ -96,6 +96,24 @@ func waitChanged(t *testing.T, d *Dataplane, what string, cond func() bool) {
 	}
 }
 
+func twoBedrockWorlds(t *testing.T, in, second routing.Input) *routing.Snapshot {
+	t.Helper()
+	port := in.Gateways[0].Spec.Listeners[0].Port
+	src := types.NamespacedName{Namespace: "t", Name: "srv"}
+	dst := types.NamespacedName{Namespace: "t", Name: "other"}
+	r := second.Routes[0]
+	r.Name, r.UID, r.Spec.Hostnames[0], r.Spec.BackendRef.Name = "other", "uid-other", "other.example.com", "other"
+	in.Routes = append(in.Routes, r)
+	in.Services[dst] = second.Services[src]
+	in.Services[dst].Name = dst.Name
+	in.EndpointSlices[dst] = second.EndpointSlices[src]
+	snap := routing.Build(routing.Options{ControllerName: gatewayv1alpha1.ControllerName, Bedrock: true}, in)
+	if snap.Ports[port] == nil {
+		t.Fatalf("snapshot = %+v", snap)
+	}
+	return snap
+}
+
 // The whole Bedrock path over loopback sockets: signaling through the
 // listener's TCP socket, media through its UDP socket, a listener removed
 // and added again while a session continues, and the shutdown.
@@ -117,18 +135,7 @@ func TestBedrockDataplane(t *testing.T) {
 	}
 	defer otherMedia.Close()
 	second := bedrockInput(port, other.srv.Listener.Addr().(*net.TCPAddr).Port, otherMedia.LocalAddr().(*net.UDPAddr).Port)
-	src := types.NamespacedName{Namespace: "t", Name: "srv"}
-	dst := types.NamespacedName{Namespace: "t", Name: "other"}
-	r := second.Routes[0]
-	r.Name, r.UID, r.Spec.Hostnames[0], r.Spec.BackendRef.Name = "other", "uid-other", "other.example.com", "other"
-	in.Routes = append(in.Routes, r)
-	in.Services[dst] = second.Services[src]
-	in.Services[dst].Name = dst.Name
-	in.EndpointSlices[dst] = second.EndpointSlices[src]
-	snap := routing.Build(routing.Options{ControllerName: gatewayv1alpha1.ControllerName, Bedrock: true}, in)
-	if snap.Ports[port] == nil {
-		t.Fatalf("snapshot = %+v", snap)
-	}
+	snap := twoBedrockWorlds(t, in, second)
 	hooks := &fakeHooks{}
 	log := slog.New(slog.DiscardHandler)
 	d := New(Options{BindAddress: "127.0.0.1", ShutdownTimeout: time.Second, Log: log,
