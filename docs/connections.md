@@ -1,0 +1,38 @@
+# Connections and limits
+
+Route updates apply to new connections. Existing Java connections and established Bedrock media sessions can survive listener changes. On shutdown they get up to `--shutdown-timeout` to drain. Voice checks the current route and backend on every packet.
+
+## Java
+
+Gateway accepts the Java 1.7+ handshake layout with status, login or transfer intent. The address limit is 4096 bytes including properties and mod-loader suffixes. A legacy 1.6 ping carries a hostname and can reach a backend or get the unavailable message. Older pings without a hostname, malformed input and unknown hosts close the connection.
+
+- The handshake timeout defaults to 10s. Gateway tries up to two ready endpoints starting at random, with a 5s dial timeout each. After dialing, it rechecks the route identity, drain state and endpoint readiness before replaying the original bytes.
+- With `proxyProtocol: V2`, Gateway prepends the client's source and destination addresses. It cannot accept incoming PROXY headers. A clean half-close allows the other direction 30s to finish.
+- Drained, missing or unreachable backends use the [unavailable settings](routes.md#unavailable-response). Status reports the client's protocol, 0/0 players and the configured message. Logins and transfers can request a wake. [Holds](hold.md) default to a maximum of 1,000 per replica.
+- Activity detection expects an encryption response within 16 plain client frames, each at most 32 KiB. Do not rely on it for offline-mode login.
+
+## Bedrock
+
+NetherNet clients (26.60+) use HTTP/1.1 or HTTPS. A mismatch between SNI and Host gives 421. Unknown hosts return 404. Headers are limited to 8 KiB and 5s. The request body limit is 64 KiB. Reading the remaining request and exchanging with the backend each use the handshake timeout.
+
+| Request | Behavior |
+| --- | --- |
+| `GET /v1/join` | Forward status or return the unavailable MOTD with 0/0 players. The last known version and protocol default to empty and zero. Discovery can wake only with `OnDiscovery` and route opt-in. |
+| `POST /v1/join/{networkID}` | One opaque ID segment and `application/sdp` required. Invalid paths, oversized bodies and other media types can yield 400, 413 and 415. Unavailable joins or exhausted capacity return 503. |
+| Session setup | Signaling keeps Host and replaces forwarded client address headers with Gateway's own `X-Forwarded-For`. Offers and answers allow at most 200 lines and no NUL. A malformed backend answer yields 502. |
+
+The client has 30s to establish UDP through the advertised address. Gateway drops datagrams above 1500 bytes. Sessions expire after 60s idle. Pending joins count toward both the eight-session limit per signaling IP and the default 10,000 per replica. [Use one Bedrock replica](bedrock.md#replicas).
+
+## Voice
+
+The [shared bridge](voice.md) requires a unique live registration. Missing updates for 15s drop the subscription. The datagram limit is 4,096 bytes.
+
+| Scope | Limit |
+| --- | --- |
+| Listener per replica | 4,096 subscriptions, 65,536 registrations and 32,768 recent bindings |
+| Client packets per second | 1,024 per IP and 160 per flow |
+| Replies per flow per second | 2,048 packets and 1 MiB |
+| Backend | 16 subscribers, 1,024 IDs, four candidate addresses per ID and 4,096 local sockets |
+| Backend idle timeout | 60s, or 5s of silence for unanswered candidates |
+
+Gateway has no general per-client TCP connection or handshake rate limit. It only forwards the supported game protocols.

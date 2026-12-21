@@ -57,7 +57,7 @@ spec:
         # IPs), comma-separated: the gateway names them as the ICE candidates
         # of Bedrock joins, so they can't be hostnames. Empty, Bedrock
         # listeners are not accepted. Set one replica and Recreate before
-        # enabling Bedrock (docs/reference.md, "Running it").
+        # enabling Bedrock (docs/manifests.md, "Bedrock").
         - --bedrock-advertise-addresses=
         env:
         - name: POD_NAME

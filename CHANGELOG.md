@@ -5,12 +5,8 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 ## Unreleased
 
 - Linux images now use Chainguard Static and its CA bundle. They still run as `65532:65532`. Custom deployments should use absolute paths for mounted files because the working directory is now `/`. If your kubeconfig relies on system trust, check that the new bundle trusts your API server or specify the cluster CA explicitly.
-- The README and Helm chart use the new rendered portal logo. A compact version appears in the documentation header and browser tab.
-- Stable releases now send a short summary to the QuMine Discord releases channel.
-- GitHub release notes group changes by impact, put breaking changes first and link to upgrade guidance and the full comparison.
-
-- Switch between two example hostnames on the [homepage](https://gateway.qumine.io/) to see which Kubernetes Service receives each connection.
-- Find the quickstart and Helm guide through the [documentation](https://gateway.qumine.io/docs/). Both READMEs link to the same guides that GitHub Pages publishes from `docs/`.
+- Browse guides, operations, reference and project pages separately. [Helm values](https://gateway.qumine.io/docs/values/) now include types, examples and limits. The [voice guide](docs/voice.md) preserves the local quickstart route.
+- Stable releases include grouped notes and a short Discord announcement.
 
 ## 0.1.0 — 2026-12-20
 
@@ -21,11 +17,10 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 ### Added
 
 - Scrape bounded Bedrock join results, voice subscription failures, wake triggers, serving state, listener bind failures and Java hold durations. See [monitoring and log settings](docs/monitoring.md).
-
 - Route Java connections by handshake hostname and route Bedrock by signaling hostname to a native server or Geyser Standalone. Support optional HTTPS and opaque join IDs. The default wake policy now wakes only on join. Set `bedrock.wakePolicy=OnDiscovery` to retain wake on list refresh.
 - Hold Java Edition players through startup on protocols 766–779 (1.20.5 through 26.4.1). Starting with 26.4, Gateway preserves connection properties such as `_id` across transfers.
 - Forward compatible Java handshakes regardless of protocol number. Clients without a hold profile can still request a wake and receive the reconnect message.
-- Install the gateway separately with Helm. The chart owns the MinecraftRoute CRD and defaults to Java on port 25565.
+- Install the gateway separately with Helm. The chart installs the MinecraftRoute CRD and defaults to Java on port 25565.
 
 ### Fixed
 
@@ -41,12 +36,9 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 - The binary uses the standard Go and process collectors. Check dashboards that depended on extended runtime metrics. The chart rejects TCP game ports that overlap metrics or probes.
 - The Helm chart now requires Kubernetes 1.35 or later. Upgrade older clusters before installing or upgrading the chart.
 - For Java 26.4 and 26.4.1 SRV records, route the resolved hostname. Gateway forwards the original address to a ready backend and keeps connection properties out of hostname logs.
-- Install GatewayClass and Gateway before installing the chart. Bedrock currently requires a single gateway replica and an advertised IP. [Installation guide](docs/helm.md)
+- Install the upstream Gateway API CRDs for GatewayClass and Gateway first. The chart creates the resources by default. Bedrock currently requires a single gateway replica and an advertised IP. [Installation guide](docs/helm.md)
 
 ### Distribution
 
-- Try the latest development build with `ghcr.io/qumine/gateway:main`. Use the chart default for a versioned release.
-
-- Select versioned `ghcr.io/qumine/gateway` images by default. The Helm chart accepts explicit image overrides and pull Secrets. Quickstarts follow the latest stable chart.
-- Release tags require a trusted SSH signature, a packaging rehearsal and Go advisory checks. [Publication](docs/releases.md#publish) requires explicit approval of the tagged commit. The `latest` alias tracks the newest stable release.
-- [Verify release assets and OCI digests](docs/releases.md#verify-a-release) with GitHub CLI. Releases are immutable after publication.
+- Helm selects the matching versioned image by default. Explicit overrides and pull Secrets are supported. The `latest` image tracks the newest stable release and `main` tracks development builds.
+- [Verify the release assets and OCI digests](docs/releases.md#verify-a-release) with GitHub CLI. Published releases are immutable.

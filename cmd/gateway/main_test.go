@@ -70,7 +70,7 @@ func TestBedrockAdvertiseAddresses(t *testing.T) {
 }
 
 // The shipped Deployment's command parses, with the advertise addresses
-// patched into its args as in docs/reference.md.
+// patched into its args as in docs/manifests.md.
 func TestDeploymentCommandParses(t *testing.T) {
 	data, err := os.ReadFile("../../config/gateway/deployment.yaml")
 	if err != nil {

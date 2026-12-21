@@ -24,7 +24,14 @@
 
 [**Route your first server →**](https://gateway.qumine.io/docs/)
 
-Start with a Minecraft Java server behind a Kubernetes Service. The quickstart walks you through installing Gateway with Helm, creating a `MinecraftRoute` and joining your world locally before you change DNS.
+Start with a Minecraft Java server behind a Kubernetes Service. The [QuMine Server quickstart](https://server.qumine.io/docs/) can supply one. The quickstart walks you through installing Gateway with Helm, creating a `MinecraftRoute` and joining your world locally before you change DNS.
+
+Get the [latest stable release](https://github.com/qumine/gateway/releases/latest) from GHCR. The [Helm chart](https://gateway.qumine.io/docs/helm/#choosing-a-release) uses its matching versioned image by default. To pull the latest image separately, use Docker.
+
+```sh
+docker pull ghcr.io/qumine/gateway:latest
+helm show chart oci://ghcr.io/qumine/charts/qumine-gateway
+```
 
 ## What can I do with Gateway?
 

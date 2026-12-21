@@ -24,7 +24,7 @@ git switch -c my-change
 go mod download
 ```
 
-The [routing reference](docs/reference.md#routing) explains conflicts and attachment. The [hold guide](docs/hold.md) covers the Java transfer flow. The [Bedrock guide](docs/bedrock.md) explains signaling and media routing. The [voice guide](docs/voice.md) covers the separate UDP listener and its optional cross-repository tests.
+The [routing reference](docs/routes.md) explains conflicts and attachment. The [hold guide](docs/hold.md) covers the Java transfer flow. The [Bedrock guide](docs/bedrock.md) explains signaling and media routing. The [voice notes](docs/maintainers/voice.md) cover the separate UDP listener and its optional cross-repository tests.
 
 ## Test your changes
 
@@ -50,7 +50,7 @@ For hostname routing and activity changes, start with these packages.
 go test ./routing ./status ./activity ./replica
 ```
 
-Use `mctest` for protocol fixtures. Keep forwarding independent of the hold profiles. For a new Java version, run `hack/hold-packets.sh --latest` and verify the [hold exchange](docs/hold.md#checking-a-new-minecraft-release) against the release codecs. Omit `--latest` to compare every available report. These checks download Mojang artifacts and require Docker, curl and Python 3.9+.
+Use `mctest` for protocol fixtures. Keep forwarding independent of the hold profiles. For a new Java version, run `hack/hold-packets.sh --latest` and verify the [hold exchange](docs/maintainers/hold.md#checking-a-new-minecraft-release) against the release codecs. Omit `--latest` to compare every available report. These checks download Mojang artifacts and require Docker, curl and Python 3.9+.
 
 Format changed Go files with `gofmt` and run the checks relevant to your change. CI runs the full suite. To reproduce all the local checks, use the commands below.
 
@@ -123,4 +123,4 @@ Keep one behavior change per pull request. Link any related issue, explain the u
 
 Update [the reference](docs/reference.md) and [chart guide](docs/helm.md) when applicable. Add a short entry under [Unreleased](CHANGELOG.md#unreleased) for user-facing changes. Keep examples free of private data.
 
-CI runs race-enabled tests, formatting and packaging checks, dependency integrity checks and component-specific safeguards. Dependabot proposes dependency updates separately. [Release steps](docs/releases.md) are for maintainers.
+CI runs race-enabled tests, formatting and packaging checks, dependency integrity checks and component-specific safeguards. Dependabot proposes dependency updates separately. See [implementation notes](docs/maintainers/architecture.md), [Bedrock QA](docs/maintainers/bedrock.md), [CI administration](docs/maintainers/ci.md) and the [release runbook](docs/maintainers/publishing.md) for repository procedures.

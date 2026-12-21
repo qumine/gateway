@@ -1,6 +1,6 @@
 # Gateway documentation
 
-Astro and Starlight build the [Gateway homepage](https://gateway.qumine.io/) and [documentation](https://gateway.qumine.io/docs/) as one GitHub Pages site. Search, styles, diagrams, screenshots and sample downloads are served with the site.
+Astro and Starlight build the [Gateway homepage](https://gateway.qumine.io/) and [documentation](https://gateway.qumine.io/docs/) as one GitHub Pages site. Search, styles, artwork and sample downloads are served with the site.
 
 ## Build locally
 
@@ -24,7 +24,7 @@ Open the printed URL for the landing page and follow **Route your first server**
 
 [guides.mjs](guides.mjs) loads the original files into Starlight and resolves links for Pages. [prepare.mjs](prepare.mjs) copies the public images and downloads. Only the landing page has a Markdown file under `site/src/content/`.
 
-To add a guide, register its source, slug and navigation label in `guides.mjs`, then add the slug to the [sidebar](astro.config.mjs). The build checks the generated pages and the documentation links in both READMEs.
+To add a guide, register its source, slug and navigation label and description in `guides.mjs`, then add the slug to [its section](navigation.mjs). The first page in each section is its tab destination. Starlight uses that order for the sidebar and previous/next links. [Helm help](values.mjs) is checked against the chart defaults during the build. The build checks the generated pages and the documentation links in both READMEs.
 
 ## Publish
 

@@ -34,7 +34,7 @@ Look at the parent and listener that serve this address. Compare the observed ge
 | `NotAllowedByListeners` | Check the route kind and the listener's namespace policy. For a [selector](helm.md#public-access), inspect the namespace labels with `kubectl get namespace games --show-labels`. |
 | `HostnameConflict` | Inspect `conflictedHostnames`. The oldest route keeps a contested name on that listener. Choose a unique name or coordinate with the route owner. |
 | `BackendNotFound` | Confirm the backend name and Service port in the route's namespace. |
-| `Programmed` has not caught up | Check listener binding, replica readiness and [Lease acknowledgements](reference.md#status-and-the-programmed-acknowledgement). |
+| `Programmed` has not caught up | Check listener binding, replica readiness and [Lease acknowledgements](status.md). |
 
 ## The route looks healthy but the server is unavailable
 
