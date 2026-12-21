@@ -306,3 +306,23 @@ func TestBedrockHTTPS(t *testing.T) {
 		}
 	}
 }
+
+func TestListenerProtocolChange(t *testing.T) {
+	const port = 19132
+	const host = "play.example.com"
+	d := New(Options{})
+	d.SetServing(time.Now().Add(time.Hour))
+	in := bedrockInput(port, 19132, 19133)
+	for _, protocol := range []gwapiv1.ProtocolType{gatewayv1alpha1.ListenerProtocolBedrock, gatewayv1alpha1.ListenerProtocol} {
+		if protocol == gatewayv1alpha1.ListenerProtocol {
+			in.Routes[0].Spec.BedrockPort = nil
+		}
+		in.Gateways[0].Spec.Listeners[0].Protocol = protocol
+		d.Apply(routing.Build(routing.Options{ControllerName: gatewayv1alpha1.ControllerName, Bedrock: true}, in))
+		java, _ := d.java.router.Route(port, host)
+		bedrock, _ := d.bedrock.router.Route(port, host)
+		if (java != nil) != (protocol == gatewayv1alpha1.ListenerProtocol) || (bedrock != nil) != (protocol == gatewayv1alpha1.ListenerProtocolBedrock) {
+			t.Errorf("%s listener matched Java=%t Bedrock=%t", protocol, java != nil, bedrock != nil)
+		}
+	}
+}

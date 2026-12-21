@@ -176,7 +176,7 @@ func newRelayTest(t *testing.T, opts BedrockOptions) *relayTest {
 	opts.Hooks = rt.hooks
 	opts.DialUDP = rt.net.dial
 	opts.Log = slog.New(slog.DiscardHandler)
-	rt.b = NewBedrock(&fakeRouter{}, opts)
+	rt.b = NewBedrock(&fakeRouter{b: map[string]*routing.Binding{"play.example.com": bedrockBinding("srv", true)}}, opts)
 	hard, cancel := context.WithCancel(context.Background())
 	rt.hard = cancel
 	rt.r = rt.b.newRelay(hard, rt.pc, bedrockListenerPort, rt.conns, rt.cut)
@@ -190,11 +190,14 @@ func newRelayTest(t *testing.T, opts BedrockOptions) *relayTest {
 	return rt
 }
 
-var srvRoute = routing.RouteRef{UID: "uid-srv"}
+func testPending(host, ip string) pending {
+	return pending{host: host, bedrockPair: bedrockPair{signalingEndpoint, mediaEndpoint},
+		route: routing.RouteRef{UID: "uid-srv"}, client: netip.MustParseAddr(ip)}
+}
 
 func (rt *relayTest) register(t *testing.T, ufrag, client string) {
 	t.Helper()
-	if err := rt.r.register(t.Context(), ufrag, pending{media: mediaEndpoint, route: srvRoute, client: netip.MustParseAddr(client)}); err != nil {
+	if err := rt.r.register(t.Context(), ufrag, testPending("play.example.com", client)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -377,7 +380,7 @@ func TestRelayLimits(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rt := newRelayTest(t, BedrockOptions{MaxSessions: 3, MaxSessionsPerIP: 2})
 		reg := func(ufrag, ip string) error {
-			return rt.r.register(t.Context(), ufrag, pending{media: mediaEndpoint, route: srvRoute, client: netip.MustParseAddr(ip)})
+			return rt.r.register(t.Context(), ufrag, testPending("play.example.com", ip))
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
@@ -452,5 +455,35 @@ func TestRelayStopKeepsSessions(t *testing.T) {
 		if rt.r.revive() {
 			t.Error("revived a closed relay")
 		}
+	})
+}
+
+func TestRelayHostRemovedDuringDial(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rt := newRelayTest(t, BedrockOptions{MaxSessions: 2})
+		router := rt.b.router.(*fakeRouter)
+		router.set("other.example.com", bedrockBinding("srv", true))
+		const ip = "198.51.100.20"
+		rt.register(t, "PlayUfrag", ip)
+		if err := rt.r.register(t.Context(), "OtherUfrag", testPending("other.example.com", ip)); err != nil {
+			t.Fatal(err)
+		}
+		rt.b.opts.DialUDP = func(ctx context.Context, addr string) (net.Conn, error) {
+			router.set("play.example.com", nil)
+			return rt.net.dial(ctx, addr)
+		}
+		rt.pc.send(ip+":50000", bindingRequest("PlayUfrag:Cl1E"))
+		rt.pc.send(ip+":50001", bindingRequest("OtherUfrag:Cl1E"))
+		synctest.Wait()
+		conns := rt.net.all()
+		if len(conns) != 2 || len(received(conns[0])) != 0 || len(received(conns[1])) != 1 {
+			t.Fatal("only the remaining hostname should forward STUN")
+		}
+		select {
+		case <-conns[0].closed:
+		default:
+			t.Fatal("stale socket left open")
+		}
+		rt.register(t, "PlayUfrag", ip)
 	})
 }

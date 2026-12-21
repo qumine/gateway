@@ -458,3 +458,32 @@ func TestInvalidAnswerLog(t *testing.T) {
 		t.Fatalf("status %d, expected sanitized backend diagnostic", w.Code)
 	}
 }
+
+func TestBedrockPendingJoinRechecksRoute(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(*routing.Binding)
+	}{
+		{"drain", func(b *routing.Binding) { b.Drain = true }},
+		{"replacement", func(b *routing.Binding) { b.Route.UID = "new" }},
+		{"lost endpoints", func(b *routing.Binding) { b.Bedrock = &routing.Backend{Resolved: true} }},
+		{"changed signaling", func(b *routing.Binding) { b.Bedrock.Endpoints[0] = endpoint }},
+		{"changed media", func(b *routing.Binding) { b.Bedrock.Media[0] = endpoint }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var network memNet
+			st := newSignalingTest(t, BedrockOptions{DialUDP: network.dial, MaxSessions: 1})
+			const host = "play.example.com"
+			if w := st.do(http.MethodPost, "/v1/join/1", host, "application/sdp", offer); w.Code != http.StatusOK {
+				t.Fatalf("join returned %d", w.Code)
+			}
+			b := bedrockBinding("srv", true)
+			tc.change(b)
+			st.router.set(host, b)
+			st.relay.receive(netip.MustParseAddrPort("198.51.100.20:50000"), bindingRequest("SrvUfragXyZ1:Cl1E"))
+			if len(network.all()) != 0 || len(st.relay.pending) != 0 || st.b.limits.total != 0 {
+				t.Fatal("stale join dialed media or retained its slot")
+			}
+		})
+	}
+}
