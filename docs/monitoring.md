@@ -92,6 +92,8 @@ Download the [Grafana dashboard JSON](../config/monitoring/grafana.json). In Gra
 
 Save the [example alert rules](../config/monitoring/alerts.yaml) on the Prometheus server. Run `promtool check rules alerts.yaml`, include the file under `rule_files` and reload Prometheus. The rules flag unavailable replicas, repeated dial failures and completed acknowledgements over one minute. They also flag a pending age over 60 seconds sustained for one minute and a replica with failed listener binds for two minutes. Adjust the thresholds for long Lease safety windows. Check [route status](status.md) and [replica evidence](reference.md#explain-a-hostname) to identify possible lag or missing ports. A stalled status write after replica confirmation does not increase pending age. A target removed from discovery also disappears from `up`.
 
+Two voice warnings require a threshold to hold continuously for ten minutes. Within each five-minute window, the examples flag at least five subscription failures per stage or at least 30 packets per registration outcome (`unknown` or `ambiguous`) per release and namespace. An idle world can have zero registrations. Unsolicited packets or stale clients can cause misses, so check live subscriptions on each replica before diagnosing a bridge failure.
+
 Both files assume the discovery job above. Adapt the job name, grouping labels and thresholds before use. Include a cluster label in aggregations if several clusters share a data source. Neither file is installed by Helm.
 
 ## Query examples

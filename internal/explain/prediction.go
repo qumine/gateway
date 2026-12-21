@@ -38,6 +38,7 @@ type joinWaitPrediction struct {
 
 type backendPrediction struct {
 	JoinWait        *joinWaitPrediction          `json:"joinWait,omitempty"`
+	Voice           *voicePrediction             `json:"voice,omitempty"`
 	Service         string                       `json:"service"`
 	Port            int32                        `json:"port"`
 	Resolved        bool                         `json:"resolved"`
@@ -67,12 +68,12 @@ func (d prediction) writeText(out io.Writer) {
 	if d.Listener != "" {
 		fmt.Fprintf(out, "Most specific listener %s (hostname %s)\n", d.Listener, d.ListenerHostname)
 	}
+	for _, line := range d.Diagnostics {
+		fmt.Fprintln(out, line)
+	}
 	switch d.Result {
 	case "noServingListener":
 		fmt.Fprintln(out, "No serving listener on this port in scope.")
-		for _, line := range d.Diagnostics {
-			fmt.Fprintln(out, line)
-		}
 	case "protocolMismatch":
 		fmt.Fprintln(out, "Protocol mismatch")
 	case "noMatchingListener":
@@ -82,22 +83,7 @@ func (d prediction) writeText(out io.Writer) {
 	default:
 		fmt.Fprintf(out, "MinecraftRoute %s generation %d matches %s\n", d.Route, d.Generation, d.Pattern)
 		fmt.Fprintln(out, "Route precedence: exact hostname, then longest wildcard suffix. Older routes win ties.")
-		b := d.Backend
-		fmt.Fprintf(out, "Service %s:%d resolved=%t ready endpoints=%d drain=%t\n", b.Service, b.Port, b.Resolved, b.Ready, b.Drain)
-		if !b.Resolved {
-			fmt.Fprintln(out, b.Reason, b.Message)
-		}
-		if d.Result == "unavailable" {
-			fmt.Fprintln(out, "Unavailable for new connections")
-		} else {
-			fmt.Fprintln(out, "Eligible for forwarding (reachability untested)")
-		}
-		if w := b.JoinWait; w != nil {
-			fmt.Fprintf(out, "If unavailable (%s): wake on join=%t discovery=%t\n", b.WakePolicy, b.WakeOnJoin, b.WakeOnDiscovery)
-			fmt.Fprintf(out, "Join POST wait requested=%s admin cap=%s enabled=%t effective=%s (subject to capacity)\n", w.Requested, w.AdminCap, w.Enabled, w.Effective)
-		} else {
-			fmt.Fprintf(out, "If unavailable: wake on login/transfer=%t, status ping never wakes, hold=%s (subject to client support and capacity)\n", b.WakeOnJoin, b.Hold)
-		}
+		d.Backend.writeText(out, d.Result)
 		for _, p := range d.Parents {
 			ref := p.Ref
 			fmt.Fprintf(out, "Observed parent %s", ref.Name)
@@ -119,5 +105,40 @@ func (d prediction) writeText(out io.Writer) {
 		for _, l := range r.Items {
 			fmt.Fprintf(out, "%s watermark=%s port=%s\n", l.Lease, l.Watermark, l.Port)
 		}
+	}
+}
+
+func (b backendPrediction) writeText(out io.Writer, result string) {
+	if v := b.Voice; v != nil {
+		fmt.Fprintf(out, "Voice bridge Service %s:%d resolved=%t ready TCP/UDP pairs=%d drain=%t\n", b.Service, b.Port, b.Resolved, v.BridgePairs, b.Drain)
+		if !b.Resolved {
+			fmt.Fprintln(out, b.Reason, b.Message)
+		}
+		fmt.Fprintf(out, "Java port %d resolved=%t ready endpoints=%d\n", v.JavaPort, v.JavaResolved, v.JavaReady)
+		if !v.JavaResolved {
+			fmt.Fprintln(out, v.JavaMessage)
+		}
+		fmt.Fprintf(out, "Bridge pairs sharing a ready Java address=%d\n", b.Ready)
+		if result == "unavailable" {
+			fmt.Fprintln(out, "Unavailable for voice subscriptions")
+		} else {
+			fmt.Fprintln(out, "Eligible for voice subscriptions (reachability untested)")
+		}
+		return
+	}
+	fmt.Fprintf(out, "Service %s:%d resolved=%t ready endpoints=%d drain=%t\n", b.Service, b.Port, b.Resolved, b.Ready, b.Drain)
+	if !b.Resolved {
+		fmt.Fprintln(out, b.Reason, b.Message)
+	}
+	if result == "unavailable" {
+		fmt.Fprintln(out, "Unavailable for new connections")
+	} else {
+		fmt.Fprintln(out, "Eligible for forwarding (reachability untested)")
+	}
+	if w := b.JoinWait; w != nil {
+		fmt.Fprintf(out, "If unavailable (%s): wake on join=%t discovery=%t\n", b.WakePolicy, b.WakeOnJoin, b.WakeOnDiscovery)
+		fmt.Fprintf(out, "Join POST wait requested=%s admin cap=%s enabled=%t effective=%s (subject to capacity)\n", w.Requested, w.AdminCap, w.Enabled, w.Effective)
+	} else {
+		fmt.Fprintf(out, "If unavailable: wake on login/transfer=%t, status ping never wakes, hold=%s (subject to client support and capacity)\n", b.WakeOnJoin, b.Hold)
 	}
 }

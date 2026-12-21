@@ -54,8 +54,8 @@ func parseExplain(command string, args []string) (explainQuery, error) {
 	fs.BoolVar(&q.replicas, "replicas", false, "Include point-in-time replica Lease evidence.")
 	fs.StringVar(&q.leaseNamespace, "lease-namespace", o.LeaseNamespace, "Namespace to list replica Leases in.")
 	bedrock := fs.Bool("bedrock-enabled", true, "Assume Bedrock advertise addresses are configured.")
-	protocol := fs.String("protocol", "java", "Client protocol (java or bedrock).")
-	fs.Func("port", "Listener port (Java 25565, Bedrock 19132).", func(value string) error {
+	protocol := fs.String("protocol", "java", "Client protocol (java, bedrock or voice).")
+	fs.Func("port", "Listener port (Java 25565, Bedrock 19132, voice 24454).", func(value string) error {
 		port, err := strconv.ParseUint(value, 10, 16)
 		if err != nil || port == 0 {
 			return errors.New("port must be between 1 and 65535")
@@ -101,8 +101,11 @@ func parseExplain(command string, args []string) (explainQuery, error) {
 	case "bedrock":
 		q.protocol = api.ListenerProtocolBedrock
 		q.port = cmp.Or(q.port, 19132)
+	case "voice":
+		q.protocol = api.ListenerProtocolVoice
+		q.port = cmp.Or(q.port, 24454)
 	default:
-		return q, errors.New("protocol must be java or bedrock")
+		return q, errors.New("protocol must be java, bedrock or voice")
 	}
 	return q, nil
 }
@@ -163,6 +166,9 @@ func (q explainQuery) predict(in routing.Input) prediction {
 	if q.opts.Gateway != nil {
 		d.Scope = q.opts.Gateway.String()
 	}
+	if q.protocol == api.ListenerProtocolVoice {
+		d.Diagnostics = append(d.Diagnostics, voiceCaveat)
+	}
 	p := s.Ports[q.port]
 	if p == nil {
 		d.Result = "noServingListener"
@@ -192,6 +198,9 @@ func (q explainQuery) predict(in routing.Input) prediction {
 	d.Listener, d.ListenerHostname = listener.Name, cmp.Or(listener.Hostname, "*")
 	d.Result = "noMatchingRoute"
 	if b == nil {
+		if q.protocol == api.ListenerProtocolVoice {
+			d.Diagnostics = append(d.Diagnostics, "Check the voice parent reference, hostname and voiceChatPort.")
+		}
 		return d
 	}
 	for i := range in.Routes {
@@ -219,7 +228,9 @@ func (q explainQuery) predict(in routing.Input) prediction {
 func (q explainQuery) backend(r *api.MinecraftRoute, b *routing.Binding) *backendPrediction {
 	be, port := b.Backend, r.Spec.BackendRef.Port
 	bedrock := q.protocol == api.ListenerProtocolBedrock
-	if bedrock {
+	if q.protocol == api.ListenerProtocolVoice {
+		be, port = b.Voice, r.Spec.VoiceChatPort
+	} else if bedrock {
 		be, port = b.Bedrock, *r.Spec.BedrockPort
 	}
 	wake := b.Unavailable != nil && b.Unavailable.WakeOnJoin
@@ -227,7 +238,16 @@ func (q explainQuery) backend(r *api.MinecraftRoute, b *routing.Binding) *backen
 	if !be.Resolved {
 		d.Reason, d.Message = be.Reason, be.Message
 	}
-	if bedrock {
+	if q.protocol == api.ListenerProtocolVoice {
+		d.WakeOnJoin = false
+		d.Voice = &voicePrediction{BridgePairs: len(be.Endpoints), JavaPort: r.Spec.BackendRef.Port, JavaResolved: b.Backend.Resolved, JavaMessage: b.Backend.Message, JavaReady: len(b.Backend.Endpoints)}
+		d.Ready = 0
+		for i := range be.Endpoints {
+			if b.VoicePaired(i) {
+				d.Ready++
+			}
+		}
+	} else if bedrock {
 		d.WakePolicy = dataplane.BedrockWakePolicy(q.wakePolicy, b)
 		d.WakeOnJoin = wake && d.WakePolicy != dataplane.Disabled
 		d.WakeOnDiscovery = wake && d.WakePolicy == dataplane.OnDiscovery

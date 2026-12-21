@@ -50,3 +50,25 @@ groups:
         annotations:
           summary: 'Listener bind failure on {{ $labels.instance }}'
           description: Check listener port conflicts and socket permissions on this replica.
+      - alert: QuMineGatewayVoiceSubscriptionsFailing
+        expr: |
+          sum by (namespace, release, stage) (
+            increase(qumine_gateway_voice_subscription_failures_total{job="qumine-gateway"}[5m])
+          ) >= 5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Persistent voice subscription failures at {{ $labels.stage }} for {{ $labels.namespace }}/{{ $labels.release }}'
+          description: Check bridge readiness, network policies and subscription limits on each replica.
+      - alert: QuMineGatewayVoiceRegistrationMisses
+        expr: |
+          sum by (namespace, release, result) (
+            increase(qumine_gateway_voice_packets_total{job="qumine-gateway",result=~"unknown|ambiguous"}[5m])
+          ) >= 30
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Persistent {{ $labels.result }} voice registrations for {{ $labels.namespace }}/{{ $labels.release }}'
+          description: Check bridge subscriptions and registration counts per replica. Unsolicited UDP traffic can also cause misses.

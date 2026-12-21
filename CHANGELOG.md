@@ -12,6 +12,7 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 - Set `gateway.javaEnabled=false` for a [Bedrock-only Helm release](docs/helm.md#separate-java-and-bedrock-releases) while keeping Java on a separate, independently scaled Gateway.
 - [Monitoring](docs/monitoring.md) now shows the number and oldest age of pending route acknowledgements. Example alerts cover stalled acknowledgements and listener bind failures.
+- Check Simple Voice Chat listener attachment and bridge readiness with [`explain HOST --protocol voice`](docs/reference.md). [Example alerts](docs/monitoring.md) flag sustained subscription failures and registration misses.
 - [Gateway explain](docs/reference.md#explain-a-hostname) supports `--output json` and optional `--replicas` evidence for route watermarks and listener ports.
 - Bedrock routes can restrict wake triggers and [wait briefly for startup](docs/bedrock.md#wait-for-startup) on a join POST. Waiting defaults to off. [Upgrade the MinecraftRoute CRD](docs/upgrades.md) before using the new fields. Relay drops now have a counter by reason.
 - Run `qumine-gateway explain HOST` on Linux, macOS or Windows, including as a [kubectl plugin](docs/releases.md#install-the-diagnostics-cli). Release archives include SHA-256 checksums and signed build provenance.

@@ -15,7 +15,10 @@ qumine-gateway explain localhost --gateway qumine-system/minecraft
 qumine-gateway explain localhost --gateway qumine-system/minecraft --output json --replicas --lease-namespace qumine-system
 qumine-gateway explain play.example.org --gateway qumine-system/minecraft --port 25570
 qumine-gateway explain bedrock.example.org --gateway qumine-system/minecraft --protocol bedrock
+qumine-gateway explain survival.example.org --gateway qumine-system/minecraft --protocol voice
 ```
+
+For [Simple Voice Chat](voice.md), use the public UDP listener port (default 24454). The hostname checks listener attachment. The report counts ready TCP/UDP bridge pairs and how many share a ready Java address. Voice packets use registrations, so even a matching pair cannot confirm a live subscription, a registration or audio delivery. In JSON, `backend.voice` gives bridge and Java counts. `backend.readyEndpoints` counts pairs sharing a ready Java address. Voice never triggers wake or hold. Java can still work when the bridge is unavailable.
 
 Use a concrete hostname without a port. Java defaults to 25565 and Bedrock to 19132. Omitting `--gateway` models one process serving all managed Gateways, which can change port ownership. The command assumes Bedrock advertise addresses are configured. Pass `--bedrock-enabled=false` if the deployment has none, including when checking Java port conflicts. Match the deployment’s `--bedrock-wake-policy` (default `OnJoin`, also `OnDiscovery` or `Disabled`) and `--bedrock-join-wait-timeout` (default `0s`). The report applies the route’s wake restriction. For a new Bedrock POST, `backend.joinWait` shows the requested timeout, administrator cap, whether waiting is enabled and the effective timeout. A full gateway can refuse the wait, and a client may disconnect sooner.
 
