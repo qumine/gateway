@@ -22,7 +22,7 @@ Use [`gateway explain HOST`](reference.md#explain-a-hostname) for a read-only ro
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--java-proxy-v2-trusted-cidrs` | unset | Require incoming PROXY v2 on all Java listeners. Comma-separated IPv4 or IPv6 network CIDRs of trusted TCP peers. Repeated flags add networks. Empty entries, host bits, mapped IPv6 prefixes and /0 are rejected |
+| `--java-proxy-v2-trusted-cidrs` | unset | Require incoming PROXY v2 on all Java listeners. Comma-separated IPv4 or IPv6 network CIDRs of trusted TCP peers. The last occurrence replaces the entire list. Empty entries, host bits, mapped IPv6 prefixes and /0 are rejected |
 | `--handshake-timeout` | 10s | Time to send the handshake, and for unavailable routes to finish the status exchange. Must be positive |
 | `--backend-dial-timeout` | 5s | Per endpoint. Must be positive |
 | `--shutdown-timeout` | 30s | Positive session drain time. Budget the preStop delay (5s by default), the longer of the drain or a 10s pending wake, and 10s for Lease release and final activity writes. Keep at least 45s of Pod grace. [Helm derives this budget](helm.md#rolling-updates). In raw manifests, adjust `terminationGracePeriodSeconds` when changing either delay. |

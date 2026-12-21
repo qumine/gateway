@@ -162,14 +162,16 @@ func parseFlags(args []string, getenv func(string) string) (gateway.Options, log
 	fs.DurationVar(&o.LeaderLeaseDuration, "leader-elect-lease-duration", o.LeaderLeaseDuration, "Leader election lease duration.")
 	fs.DurationVar(&o.LeaderRenewDeadline, "leader-elect-renew-deadline", o.LeaderRenewDeadline, "Leader election renew deadline.")
 	fs.DurationVar(&o.LeaderRetryPeriod, "leader-elect-retry-period", o.LeaderRetryPeriod, "Leader election retry period.")
-	fs.Func("java-proxy-v2-trusted-cidrs", "Require PROXY v2 on every Java connection from these comma-separated proxy CIDRs. Reject other peers.", func(value string) error {
+	fs.Func("java-proxy-v2-trusted-cidrs", "Require PROXY v2 on every Java connection from these comma-separated proxy CIDRs. Reject other peers. A later occurrence replaces the whole list.", func(value string) error {
+		var prefixes []netip.Prefix
 		for part := range strings.SplitSeq(value, ",") {
 			prefix, err := netip.ParsePrefix(strings.TrimSpace(part))
 			if err != nil {
 				return err
 			}
-			o.TrustedJavaProxies = append(o.TrustedJavaProxies, prefix)
+			prefixes = append(prefixes, prefix)
 		}
+		o.TrustedJavaProxies = prefixes
 		return nil
 	})
 	fs.DurationVar(&o.HandshakeTimeout, "handshake-timeout", o.HandshakeTimeout, "Time a client has to send its handshake (and, for unavailable routes, to finish the status exchange).")
