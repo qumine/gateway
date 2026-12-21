@@ -34,6 +34,7 @@ type explainQuery struct {
 	protocol       gwapiv1.ProtocolType
 	port           int32
 	wakePolicy     string
+	joinWaitCap    time.Duration
 	output         string
 	replicas       bool
 	leaseNamespace string
@@ -63,6 +64,7 @@ func parseExplain(command string, args []string) (explainQuery, error) {
 		return nil
 	})
 	fs.StringVar(&o.BedrockWakePolicy, "bedrock-wake-policy", o.BedrockWakePolicy, "Assume OnJoin, OnDiscovery or Disabled.")
+	fs.DurationVar(&o.BedrockJoinWaitTimeout, "bedrock-join-wait-timeout", o.BedrockJoinWaitTimeout, "Assume this maximum Bedrock join wait (0 disables, at most 30s).")
 	config.RegisterFlags(fs)
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		q.host, args = args[0], args[1:]
@@ -90,6 +92,7 @@ func parseExplain(command string, args []string) (explainQuery, error) {
 		return q, err
 	}
 	q.opts = routing.Options{ControllerName: api.ControllerName, Gateway: scope, Bedrock: *bedrock}
+	q.joinWaitCap = o.BedrockJoinWaitTimeout
 	q.wakePolicy = cmp.Or(o.BedrockWakePolicy, dataplane.OnJoin)
 	switch strings.ToLower(*protocol) {
 	case "java":
@@ -225,9 +228,21 @@ func (q explainQuery) backend(r *api.MinecraftRoute, b *routing.Binding) *backen
 		d.Reason, d.Message = be.Reason, be.Message
 	}
 	if bedrock {
-		d.WakePolicy = q.wakePolicy
-		d.WakeOnJoin = wake && q.wakePolicy != dataplane.Disabled
-		d.WakeOnDiscovery = wake && q.wakePolicy == dataplane.OnDiscovery
+		d.WakePolicy = dataplane.BedrockWakePolicy(q.wakePolicy, b)
+		d.WakeOnJoin = wake && d.WakePolicy != dataplane.Disabled
+		d.WakeOnDiscovery = wake && d.WakePolicy == dataplane.OnDiscovery
+		var requested, effective time.Duration
+		if u := b.Unavailable; u != nil && u.BedrockJoinWaitTimeout != nil {
+			requested = u.BedrockJoinWaitTimeout.Duration
+		}
+		// Predict admission for a new POST. Existing waits may survive startup.
+		if d.WakeOnJoin {
+			effective = min(requested, q.joinWaitCap)
+		}
+		d.JoinWait = &joinWaitPrediction{
+			Requested: requested.String(), AdminCap: q.joinWaitCap.String(),
+			Enabled: effective > 0, Effective: effective.String(),
+		}
 	} else if wakeResponse := b.Unavailable; wakeResponse != nil && wakeResponse.HoldTimeout != nil && wakeResponse.HoldTimeout.Duration > 0 {
 		d.Hold = wakeResponse.HoldTimeout.Duration.String()
 	}

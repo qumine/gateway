@@ -29,6 +29,8 @@ If QuMine Operator manages the route, use its class settings for sleeping, start
 - `javaIcon` supplies a 64×64 PNG as a single-line `data:image/png;base64,...` URI (up to 24,598 characters including the prefix). The CRD checks the header and length. Gateway omits images it cannot decode. Legacy pings only use the message.
 - Set `bedrockVersion` (dotted numbers, up to 32 characters) and `bedrockProtocol` (positive integer) together. Each replica prefers the last version pair it remembers for that route UID. Without either source, the version is empty and the protocol is zero.
 - `wakeOnJoin` defaults to false. A controller must act on [wake requests](status.md#counters).
+- `bedrockWakePolicy` inherits the Gateway policy when omitted. Choose `Disabled`, `OnJoin` or `OnDiscovery`. The more restrictive setting wins.
+- `bedrockJoinWaitTimeout` requests a [Bedrock join wait](bedrock.md#wait-for-startup) of up to 30s. Omit it for immediate failure when unavailable.
 - `holdTimeout` enables [Java holds](hold.md) for a positive duration up to 10m.
 
 For example, use these settings under `spec` on a manually managed route with a wake controller. Choose a version pair that matches your Bedrock backend. Ready backends answer with their own status.

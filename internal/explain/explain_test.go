@@ -49,8 +49,12 @@ func TestExplain(t *testing.T) {
 	ready.Status.Parents[0].Conditions[0].Status = metav1.ConditionFalse
 	unknown := ready.DeepCopy()
 	unknown.Name = "unknown"
+	unknown.Spec.Unavailable.BedrockWakePolicy = "Disabled"
+	unknown.Spec.Unavailable.BedrockJoinWaitTimeout = &metav1.Duration{Duration: 8 * time.Second}
 	unknown.Spec.Hostnames = []gwapiv1.Hostname{"unknown.example.org"}
 	unknown.Status.Parents[0].Conditions[0].Status = metav1.ConditionUnknown
+	ready.Spec.Unavailable.BedrockWakePolicy = "OnJoin"
+	ready.Spec.Unavailable.BedrockJoinWaitTimeout = &metav1.Duration{Duration: 8 * time.Second}
 	reader := fake.NewClientBuilder().WithScheme(gateway.NewScheme()).WithObjects(class, gw, r, ready, unknown, svc, ep).Build()
 	for _, tc := range []struct {
 		args string
@@ -66,7 +70,12 @@ func TestExplain(t *testing.T) {
 		{"play.example.org --port 19132 --bedrock-enabled=false", []string{"No serving listener"}},
 		{"play.example.org --protocol bedrock --bedrock-enabled=false", []string{"No serving listener", "set --bedrock-advertise-addresses"}},
 		{"play.example.org --protocol bedrock --port 25565", []string{"Protocol mismatch"}},
-		{"play.example.org --protocol bedrock", []string{"listener bedrock", "game:19132", "BackendNotFound", "join=true discovery=false", "no hold", "Programmed missing"}},
+		{"play.example.org --protocol bedrock", []string{"listener bedrock", "game:19132", "BackendNotFound", "join=true discovery=false", "requested=0s admin cap=0s enabled=false effective=0s", "Programmed missing"}},
+		{"unknown.example.org --protocol bedrock --bedrock-wake-policy OnDiscovery --bedrock-join-wait-timeout 3s", []string{"(Disabled)", "join=false discovery=false", "requested=8s admin cap=3s enabled=false effective=0s"}},
+		{"ready.example.org --protocol bedrock", []string{"requested=8s admin cap=0s enabled=false effective=0s"}},
+		{"ready.example.org --protocol bedrock --bedrock-wake-policy OnDiscovery --bedrock-join-wait-timeout 3s", []string{"(OnJoin)", "join=true discovery=false", "requested=8s admin cap=3s enabled=true effective=3s"}},
+		{"ready.example.org --protocol bedrock --bedrock-wake-policy OnDiscovery --bedrock-join-wait-timeout 10s --output json", []string{`"wakePolicy":"OnJoin"`, `"wakeOnDiscovery":false`, `"joinWait":{"requested":"8s","adminCap":"10s","enabled":true,"effective":"8s"}`}},
+		{"ready.example.org --protocol bedrock --bedrock-wake-policy Disabled --bedrock-join-wait-timeout 3s --output json", []string{`"wakeOnJoin":false`, `"wakePolicy":"Disabled"`, `"joinWait":{"requested":"8s","adminCap":"3s","enabled":false,"effective":"0s"}`}},
 		{"play.example.org --protocol bedrock --bedrock-wake-policy OnDiscovery", []string{"join=true discovery=true"}},
 	} {
 		t.Run(tc.args, func(t *testing.T) {
@@ -81,6 +90,9 @@ func TestExplain(t *testing.T) {
 			var out strings.Builder
 			if err := q.explain(&out, *in, nil); err != nil {
 				t.Fatal(err)
+			}
+			if q.protocol != api.ListenerProtocolBedrock && (strings.Contains(out.String(), "joinWait") || strings.Contains(out.String(), "Join POST wait")) {
+				t.Fatalf("unexpected Bedrock wait in %s", out.String())
 			}
 			for _, want := range tc.want {
 				if !strings.Contains(out.String(), want) {

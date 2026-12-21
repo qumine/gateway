@@ -185,6 +185,7 @@ func parseFlags(args []string, getenv func(string) string) (gateway.Options, log
 	fs.Var((*addrList)(&o.BedrockAdvertiseAddresses), "bedrock-advertise-addresses", "Comma-separated IP addresses Bedrock clients reach this gateway's Bedrock listeners at (the LoadBalancer IPs), named in the answers of Bedrock joins. Empty, Bedrock listeners are not accepted. A later occurrence replaces an earlier one.")
 	fs.IntVar(&o.BedrockAdvertisePort, "bedrock-advertise-port", o.BedrockAdvertisePort, "Public UDP port advertised in Bedrock SDP answers (1-65535). Zero uses each listener's port.")
 	fs.StringVar(&o.BedrockTLSDir, "bedrock-tls-dir", "", "Mount directory for tls.crt and tls.key. Enables HTTPS-only Bedrock signaling.")
+	fs.DurationVar(&o.BedrockJoinWaitTimeout, "bedrock-join-wait-timeout", o.BedrockJoinWaitTimeout, "Maximum Bedrock join wait after wake (0 disables, at most 30s).")
 	fs.StringVar(&o.BedrockWakePolicy, "bedrock-wake-policy", o.BedrockWakePolicy, "When Bedrock requests may wake an opted-in backend: OnJoin, OnDiscovery, Disabled.")
 	fs.IntVar(&o.BedrockMaxSessions, "bedrock-max-sessions", o.BedrockMaxSessions, "Bedrock media sessions this replica relays at once, joins waiting for their first packet included. Further joins get 503.")
 	var printVersion bool

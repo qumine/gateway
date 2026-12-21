@@ -18,7 +18,7 @@ NetherNet clients (26.60+) use HTTP/1.1 or HTTPS. A mismatch between SNI and Hos
 | Request | Behavior |
 | --- | --- |
 | `GET /v1/join` | Forward status or return the unavailable MOTD with 0/0 players. Until a live version and protocol are cached, Gateway uses the configured pair (default empty and zero). Discovery can wake only with `OnDiscovery` and route opt-in. |
-| `POST /v1/join/{networkID}` | One opaque ID segment and `application/sdp` required. Invalid paths, oversized bodies and other media types can yield 400, 413 and 415. Unavailable joins or exhausted capacity return 503. |
+| `POST /v1/join/{networkID}` | One opaque ID segment and `application/sdp` required. Invalid paths, oversized bodies and other media types can yield 400, 413 and 415. An opted-in POST can [wait for readiness](bedrock.md#wait-for-startup) before forwarding. Unavailable joins or exhausted capacity return 503. |
 | Session setup | Signaling keeps Host and replaces forwarded client address headers with Gateway's own `X-Forwarded-For`. Offers and answers allow at most 200 lines and no NUL. A malformed backend answer yields 502. |
 
 The client has 30s to establish UDP through the advertised address. At the first STUN binding request, the hostname must still select the same undrained Bedrock route with the original TCP and UDP endpoint pair ready. Otherwise Gateway drops the pending join and the player must join again.

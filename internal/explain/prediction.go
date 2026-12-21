@@ -29,7 +29,15 @@ type prediction struct {
 	rv               string
 }
 
+type joinWaitPrediction struct {
+	Requested string `json:"requested"`
+	AdminCap  string `json:"adminCap"`
+	Enabled   bool   `json:"enabled"`
+	Effective string `json:"effective"`
+}
+
 type backendPrediction struct {
+	JoinWait        *joinWaitPrediction          `json:"joinWait,omitempty"`
 	Service         string                       `json:"service"`
 	Port            int32                        `json:"port"`
 	Resolved        bool                         `json:"resolved"`
@@ -84,8 +92,9 @@ func (d prediction) writeText(out io.Writer) {
 		} else {
 			fmt.Fprintln(out, "Eligible for forwarding (reachability untested)")
 		}
-		if b.WakePolicy != "" {
-			fmt.Fprintf(out, "If unavailable (%s): wake on join=%t discovery=%t, no hold\n", b.WakePolicy, b.WakeOnJoin, b.WakeOnDiscovery)
+		if w := b.JoinWait; w != nil {
+			fmt.Fprintf(out, "If unavailable (%s): wake on join=%t discovery=%t\n", b.WakePolicy, b.WakeOnJoin, b.WakeOnDiscovery)
+			fmt.Fprintf(out, "Join POST wait requested=%s admin cap=%s enabled=%t effective=%s (subject to capacity)\n", w.Requested, w.AdminCap, w.Enabled, w.Effective)
 		} else {
 			fmt.Fprintf(out, "If unavailable: wake on login/transfer=%t, status ping never wakes, hold=%s (subject to client support and capacity)\n", b.WakeOnJoin, b.Hold)
 		}

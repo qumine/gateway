@@ -15,7 +15,7 @@ qumine-gateway explain play.example.org --gateway qumine-system/minecraft --port
 qumine-gateway explain bedrock.example.org --gateway qumine-system/minecraft --protocol bedrock
 ```
 
-Use a concrete hostname without a port. Java defaults to 25565 and Bedrock to 19132. Omitting `--gateway` models one process serving all managed Gateways, which can change port ownership. The command assumes Bedrock advertise addresses are configured. Pass `--bedrock-enabled=false` if the deployment has none, including when checking Java port conflicts. Match the deployment’s `--bedrock-wake-policy` (default `OnJoin`, also `OnDiscovery` or `Disabled`).
+Use a concrete hostname without a port. Java defaults to 25565 and Bedrock to 19132. Omitting `--gateway` models one process serving all managed Gateways, which can change port ownership. The command assumes Bedrock advertise addresses are configured. Pass `--bedrock-enabled=false` if the deployment has none, including when checking Java port conflicts. Match the deployment’s `--bedrock-wake-policy` (default `OnJoin`, also `OnDiscovery` or `Disabled`) and `--bedrock-join-wait-timeout` (default `0s`). The report applies the route’s wake restriction. For a new Bedrock POST, `backend.joinWait` shows the requested timeout, administrator cap, whether waiting is enabled and the effective timeout. A full gateway can refuse the wait, and a client may disconnect sooner.
 
 The report shows which Gateway owns the port, which listener decides and which effective route hostname wins. A more specific listener can leave a host unmatched. A drained route stays unavailable even with ready endpoints. Wake and hold describe what a real client could trigger. The command never contacts a game server, requests a wake or writes to Kubernetes.
 
@@ -54,6 +54,8 @@ A supported join over a hold limit gets the normal retry message and can still r
 [Voice limits](connections.md#voice) apply per listener and replica. Use the [bridge guide](voice.md) to add a shared UDP port.
 
 ## Bedrock data plane
+
+Under `spec.unavailable`, `bedrockWakePolicy` can restrict the administrator’s wake policy. `bedrockJoinWaitTimeout` requests a [bounded POST wait](bedrock.md#wait-for-startup) after wake. The gateway caps this at `--bedrock-join-wait-timeout` (default 0s, maximum 30s). Java holds are independent.
 
 [Bedrock signaling and media](connections.md#bedrock) must reach the same replica. For [external UDP forwarding](helm.md#bedrock-and-upgrades), set `--bedrock-advertise-port` to the public UDP port. Use the Gateway listener port for `gateway explain --port`. The selected route and endpoint pair must remain available through the first UDP binding. See [native and cross-play routes](bedrock.md).
 

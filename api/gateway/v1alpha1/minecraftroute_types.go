@@ -224,6 +224,21 @@ type UnavailableResponse struct {
 	// +optional
 	WakeOnJoin bool `json:"wakeOnJoin,omitempty"`
 
+	// bedrockWakePolicy restricts the gateway's Bedrock wake policy.
+	// Omit to inherit it. All Bedrock wakes require wakeOnJoin.
+	// +optional
+	// +kubebuilder:validation:Enum=Disabled;OnJoin;OnDiscovery
+	BedrockWakePolicy string `json:"bedrockWakePolicy,omitempty"`
+
+	// bedrockJoinWaitTimeout lets a valid Bedrock join POST wait for a
+	// ready backend after requesting a wake, subject to the gateway cap.
+	// Omit for an immediate unavailable response.
+	// +optional
+	// +kubebuilder:validation:Type=string
+	// +kubebuilder:validation:MaxLength=32
+	// +kubebuilder:validation:XValidation:rule=`duration(self) > duration('0s') && duration(self) <= duration('30s')`,message="bedrockJoinWaitTimeout must be positive and at most 30s"
+	BedrockJoinWaitTimeout *metav1.Duration `json:"bedrockJoinWaitTimeout,omitempty"`
+
 	// holdTimeout keeps a joining client on a loading screen instead of
 	// showing disconnectMessage, until the backend is available or this
 	// duration (at most 10m) passes or the route stops asking for holds. An

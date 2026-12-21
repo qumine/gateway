@@ -59,8 +59,9 @@ const (
 
 // BedrockOptions configures the signaling connection separately from UDP media limits.
 type BedrockOptions struct {
-	TLSConfig  *tls.Config // optional termination on the signaling socket only
-	WakePolicy string
+	TLSConfig       *tls.Config // optional termination on the signaling socket only
+	JoinWaitTimeout time.Duration
+	WakePolicy      string
 	// AdvertiseAddresses are the IPs the relay names as candidates in the
 	// SDP answers, at most nethernet.MaxAdvertiseAddresses. Without them
 	// routing accepts no Bedrock listener.
@@ -91,9 +92,10 @@ type BedrockOptions struct {
 // over HTTP on a listener's TCP socket, and the media through a relay on its
 // UDP socket.
 type Bedrock struct {
-	router Router
-	opts   BedrockOptions
-	limits *sessionLimits
+	router  Router
+	opts    BedrockOptions
+	waiters *sessionLimits
+	limits  *sessionLimits
 
 	mu       sync.Mutex
 	statuses map[types.UID]backendVersion
@@ -123,7 +125,10 @@ func NewBedrock(router Router, opts BedrockOptions) *Bedrock {
 		}
 	}
 	return &Bedrock{router: router, opts: opts, statuses: map[types.UID]backendVersion{},
-		limits: &sessionLimits{max: opts.MaxSessions, perIP: opts.MaxSessionsPerIP, byIP: map[netip.Addr]int{}}}
+		// Waiting offers retain up to 64 KiB each. Keep a separate budget
+		// so sleeping routes cannot exhaust media sessions.
+		waiters: &sessionLimits{max: 128, perIP: 8, byIP: map[netip.Addr]int{}},
+		limits:  &sessionLimits{max: opts.MaxSessions, perIP: opts.MaxSessionsPerIP, byIP: map[netip.Addr]int{}}}
 }
 
 func (b *Bedrock) server(port int32, r *relay) *http.Server {
@@ -131,7 +136,7 @@ func (b *Bedrock) server(port int32, r *relay) *http.Server {
 		Handler:           &signaling{b: b, port: port, relay: r},
 		ReadHeaderTimeout: signalingHeaderTimeout,
 		ReadTimeout:       signalingHeaderTimeout + b.opts.RequestTimeout,
-		WriteTimeout:      signalingHeaderTimeout + 2*b.opts.RequestTimeout,
+		WriteTimeout:      signalingHeaderTimeout + 2*b.opts.RequestTimeout + b.opts.JoinWaitTimeout,
 		IdleTimeout:       signalingIdleTimeout,
 		MaxHeaderBytes:    maxSignalingHeader,
 		ErrorLog:          slog.NewLogLogger(b.opts.Log.Handler(), slog.LevelDebug),
@@ -185,7 +190,7 @@ func (s *signaling) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 // status answers GET /v1/join: the backend's status, or the unavailable
 // status. Discovery can wake a server only when explicitly enabled.
 func (s *signaling) status(w http.ResponseWriter, req *http.Request, host string, route *routing.Binding) {
-	res, cur, _, why := s.forward(req, host, route, nil)
+	res, cur, _, why := s.forward(req, host, route, nil, false)
 	if req.Context().Err() != nil {
 		return
 	}
@@ -201,7 +206,8 @@ func (s *signaling) status(w http.ResponseWriter, req *http.Request, host string
 		plain(w, http.StatusServiceUnavailable, defaultDisconnectMessage)
 		return
 	}
-	if cur.Unavailable.WakeOnJoin && s.b.opts.WakePolicy == OnDiscovery {
+	policy := BedrockWakePolicy(s.b.opts.WakePolicy, cur)
+	if cur.Route.UID == route.Route.UID && cur.Unavailable.WakeOnJoin && policy == OnDiscovery {
 		wakes["bedrock_discovery"].Inc()
 		s.b.opts.Hooks.WakeRequested(cur.Route)
 	}
@@ -211,11 +217,72 @@ func (s *signaling) status(w http.ResponseWriter, req *http.Request, host string
 		v = backendVersion{protocol: int(u.BedrockProtocol), version: u.BedrockVersion}
 	}
 	body, _ := json.Marshal(nethernet.Status{
-		Name: unavailableMOTD(u, s.b.opts.WakePolicy != Disabled), Protocol: v.protocol, Version: v.version,
+		Name: unavailableMOTD(u, policy != Disabled), Protocol: v.protocol, Version: v.version,
 	})
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(body)
+}
+
+// BedrockWakePolicy applies the administrator's ceiling to a route.
+func BedrockWakePolicy(admin string, b *routing.Binding) string {
+	if b == nil || b.Unavailable == nil || admin == Disabled || b.Unavailable.BedrockWakePolicy == Disabled {
+		return Disabled
+	}
+	if admin == OnDiscovery && (b.Unavailable.BedrockWakePolicy == "" || b.Unavailable.BedrockWakePolicy == OnDiscovery) {
+		return OnDiscovery
+	}
+	return OnJoin
+}
+
+func (s *signaling) waitTimeout(b *routing.Binding) time.Duration {
+	if BedrockWakePolicy(s.b.opts.WakePolicy, b) == Disabled || b.Unavailable.BedrockJoinWaitTimeout == nil ||
+		(b.Drain && !b.Unavailable.WakeOnJoin) {
+		return 0
+	}
+	return min(s.b.opts.JoinWaitTimeout, b.Unavailable.BedrockJoinWaitTimeout.Duration)
+}
+
+func readyForJoin(b *routing.Binding) bool {
+	be := b.Bedrock
+	return !b.Drain && be != nil && be.Resolved && len(be.Endpoints) > 0 && len(be.Media) == len(be.Endpoints)
+}
+
+// A controller can clear wakeOnJoin before endpoints appear. Only admission
+// requires it while undrained. A shorter timeout applies from the original start.
+func (s *signaling) waitReady(ctx context.Context, host string, route *routing.Binding, client netip.Addr, timeout time.Duration) *routing.Binding {
+	start := time.Now()
+	// Give short waits multiple readiness checks before their deadline.
+	poll := min(250*time.Millisecond, max(time.Nanosecond, timeout/10))
+	timer := time.NewTimer(poll)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-s.relay.done:
+			return nil
+		case <-timer.C:
+		}
+		cur, serving := s.b.router.Route(s.port, host)
+		if !serving || cur == nil || cur.Route.UID != route.Route.UID || ctx.Err() != nil || s.relay.admit(client) != nil {
+			return nil
+		}
+		timeout = min(timeout, s.waitTimeout(cur))
+		left := timeout - time.Since(start)
+		if left <= 0 {
+			return nil
+		}
+		if readyForJoin(cur) {
+			return cur
+		}
+		timer.Reset(min(left, poll))
+	}
+}
+
+func (s *signaling) wakeJoin(b *routing.Binding) {
+	wakes["bedrock_join"].Inc()
+	s.b.opts.Hooks.WakeRequested(b.Route)
 }
 
 // join answers POST /v1/join/{networkID}: it forwards the offer without
@@ -249,18 +316,47 @@ func (s *signaling) join(w http.ResponseWriter, req *http.Request, host string, 
 		s.refuse(req.Context(), w, route, err)
 		return
 	}
-	res, cur, ep, why := s.forward(req, host, route, offer)
+	// Reading the offer may span a reload. Never wake a replacement.
+	cur, serving := s.b.router.Route(s.port, host)
+	if !serving || cur == nil || cur.Route.UID != route.Route.UID || req.Context().Err() != nil {
+		s.refuse(req.Context(), w, route, errRelayStopped)
+		return
+	}
+	waited := false
+	if timeout := s.waitTimeout(cur); timeout > 0 && cur.Unavailable.WakeOnJoin && !readyForJoin(cur) {
+		s.wakeJoin(cur)
+		if err := s.b.waiters.acquire(req.Context(), client); err != nil {
+			s.refuse(req.Context(), w, cur, err)
+			return
+		}
+		ready := s.waitReady(req.Context(), host, cur, client, timeout)
+		s.b.waiters.release(client)
+		if req.Context().Err() != nil {
+			return
+		}
+		if ready == nil {
+			bedrockJoins["unavailable"].Inc()
+			latest, serving := s.b.router.Route(s.port, host)
+			if !serving || latest == nil || latest.Route.UID != route.Route.UID {
+				latest = nil
+			}
+			plain(w, http.StatusServiceUnavailable, disconnectMessage(latest, BedrockWakePolicy(s.b.opts.WakePolicy, latest) != Disabled))
+			return
+		}
+		cur, waited = ready, true
+	}
+	res, cur, ep, why := s.forward(req, host, cur, offer, waited)
 	if req.Context().Err() != nil {
 		return
 	}
 	if res == nil {
 		bedrockJoins["unavailable"].Inc()
 		s.debug(req.Context(), route, "bedrock join unavailable", why)
-		if cur != nil && cur.Unavailable != nil && cur.Unavailable.WakeOnJoin && s.b.opts.WakePolicy != Disabled {
-			wakes["bedrock_join"].Inc()
-			s.b.opts.Hooks.WakeRequested(cur.Route)
+		allowed := BedrockWakePolicy(s.b.opts.WakePolicy, cur) != Disabled && cur.Route.UID == route.Route.UID
+		if !waited && allowed && cur.Unavailable.WakeOnJoin {
+			s.wakeJoin(cur)
 		}
-		plain(w, http.StatusServiceUnavailable, disconnectMessage(cur, s.b.opts.WakePolicy != Disabled))
+		plain(w, http.StatusServiceUnavailable, disconnectMessage(cur, allowed))
 		return
 	}
 	if res.code < 200 || res.code >= 300 {
@@ -311,7 +407,7 @@ func (s *signaling) refuse(ctx context.Context, w http.ResponseWriter, route *ro
 
 // Recheck the route after dialing. Both endpoints must still belong to
 // the same binding so signaling and media reach the same backend.
-func (s *signaling) forward(req *http.Request, host string, b *routing.Binding, body []byte) (*signalingResponse, *routing.Binding, bedrockPair, string) {
+func (s *signaling) forward(req *http.Request, host string, b *routing.Binding, body []byte, waited bool) (*signalingResponse, *routing.Binding, bedrockPair, string) {
 	ctx := req.Context()
 	be := b.Bedrock
 	switch {
@@ -334,7 +430,7 @@ func (s *signaling) forward(req *http.Request, host string, b *routing.Binding, 
 		return nil, cmp.Or(cur, b), bedrockPair{}, "dial failed"
 	}
 	pair := bedrockPair{be.Endpoints[idx], be.Media[idx]}
-	if cur == nil || cur.Route.UID != b.Route.UID || cur.Drain || !pair.ready(cur.Bedrock) {
+	if cur == nil || cur.Route.UID != b.Route.UID || cur.Drain || !pair.ready(cur.Bedrock) || (waited && s.waitTimeout(cur) <= 0) {
 		_ = conn.Close()
 		return nil, cmp.Or(cur, b), bedrockPair{}, "the route changed during the dial"
 	}

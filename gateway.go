@@ -91,6 +91,7 @@ type Options struct {
 	BedrockAdvertiseAddresses []netip.Addr
 	BedrockAdvertisePort      int // Public UDP port in SDP. Zero follows each listener.
 	BedrockMaxSessions        int
+	BedrockJoinWaitTimeout    time.Duration
 	BedrockWakePolicy         string
 
 	// ActivityIntervalOverride replaces every activityReportInterval,
@@ -177,6 +178,9 @@ func (o *Options) Validate() (*types.NamespacedName, error) {
 	}
 	if err := validateAdvertiseAddresses(o.BedrockAdvertiseAddresses); err != nil {
 		return nil, err
+	}
+	if o.BedrockJoinWaitTimeout < 0 || o.BedrockJoinWaitTimeout > 30*time.Second {
+		return nil, errors.New("bedrock-join-wait-timeout must be between 0s and 30s")
 	}
 	switch o.BedrockWakePolicy {
 	case "", dataplane.OnJoin, dataplane.OnDiscovery, dataplane.Disabled:
@@ -343,8 +347,9 @@ func New(cfg *rest.Config, o Options, log *slog.Logger) (*Gateway, error) {
 			MaxHeld: o.MaxHeld, CountDelay: o.CountDelay, Dial: o.Dial, Hooks: g.counters, Log: log.With("logger", "java"),
 		},
 		Bedrock: dataplane.BedrockOptions{
-			TLSConfig:  signaling,
-			WakePolicy: o.BedrockWakePolicy, AdvertiseAddresses: advertise, AdvertisePort: uint16(o.BedrockAdvertisePort),
+			TLSConfig:       signaling,
+			JoinWaitTimeout: o.BedrockJoinWaitTimeout,
+			WakePolicy:      o.BedrockWakePolicy, AdvertiseAddresses: advertise, AdvertisePort: uint16(o.BedrockAdvertisePort),
 			RequestTimeout: o.HandshakeTimeout, DialTimeout: o.DialTimeout,
 			MaxSessions: o.BedrockMaxSessions, CountDelay: o.CountDelay, Dial: o.Dial, Hooks: g.counters,
 			Log: log.With("logger", "bedrock"),

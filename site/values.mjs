@@ -33,6 +33,7 @@ const groups = {
     'bedrock.port': 'Shared TCP and UDP listener and Service port. Choose 1024 through 65535, distinct from Java, voice, metrics and probes.',
     'bedrock.advertisePort': 'Public UDP port in SDP answers. Zero uses the listener port. Configure external forwarding separately.',
     'bedrock.advertiseAddresses': 'Required for Bedrock. Supply up to 16 unique numeric unicast IPs without zones, for example `["192.0.2.10"]`. Replace with reachable addresses.',
+    'bedrock.joinWaitTimeout': 'Maximum [join wait](bedrock.md#wait-for-startup) requested by a route after wake. Zero disables waiting. Maximum 30s.',
     'bedrock.wakePolicy': '`OnJoin` wakes on POST, `OnDiscovery` also on GET, `Disabled` on neither. Requires route opt-in.',
     'bedrock.tlsSecretName': 'Empty uses HTTP. For HTTPS, name a TLS Secret in the release namespace covering all Bedrock hostnames.',
   },

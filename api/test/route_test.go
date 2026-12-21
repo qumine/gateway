@@ -28,6 +28,8 @@ spec:
     motd: "§7Sleeping\n§8Join to wake me up"
     disconnectMessage: "Starting the server.\nTry again in about 30 seconds."
     wakeOnJoin: true
+    bedrockJoinWaitTimeout: 30s
+    bedrockWakePolicy: OnJoin
     holdTimeout: 5m0s
   drain: true
   bedrockPort: 19132
@@ -88,6 +90,8 @@ func TestMinecraftRoute(t *testing.T) {
 		{"negative slots", func(o map[string]any) { set(o, int64(-1), "spec", "unavailable", "javaMaxPlayers") }, "spec.unavailable.javaMaxPlayers"},
 		{"remote icon", func(o map[string]any) { set(o, "https://example.com/icon.png", "spec", "unavailable", "javaIcon") }, "spec.unavailable.javaIcon"},
 		{"partial version", func(o map[string]any) { set(o, "26.60", "spec", "unavailable", "bedrockVersion") }, "set bedrockVersion and bedrockProtocol together"},
+		{"long Bedrock wait", func(o map[string]any) { set(o, "31s", "spec", "unavailable", "bedrockJoinWaitTimeout") }, "bedrockJoinWaitTimeout must be positive and at most 30s"},
+		{"unknown Bedrock policy", func(o map[string]any) { set(o, "Always", "spec", "unavailable", "bedrockWakePolicy") }, "spec.unavailable.bedrockWakePolicy"},
 		{"zero hold", func(o map[string]any) { set(o, "0s", "spec", "unavailable", "holdTimeout") }, "holdTimeout must be positive and at most 10m"},
 		{"disconnect message with escape character", func(o map[string]any) {
 			set(o, "bye\x1b[2J", "spec", "unavailable", "disconnectMessage")
