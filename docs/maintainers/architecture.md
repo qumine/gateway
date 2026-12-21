@@ -99,6 +99,7 @@ Route parent entries carry `Accepted`, `ResolvedRefs`, `PartiallyInvalid` (only 
 **The comparison.** For a route at generation N, the writer records the resourceVersion at which its own informer first delivered generation N (`r_N`), and when.
 - `r_N` is the change that produced N, or a later one when the writer started after it, which only makes the check stricter.
 - The writer writes `Programmed` at N (True when served on that parent, as under Routing, else False with reason `NotProgrammed`) only when its own snapshot holds generation N and every live replica Lease of the scope has a watermark ≥ `r_N`.
+- Each renewal includes the sorted, comma-separated ports with successful bind results in `gateway.qumine.io/open-listener-ports`. Empty means none. Missing means a legacy peer provides no evidence. The writer intersects reports from live peers with its local sockets and requeues routes whose ports change, including after a peer expires. This only affects the condition value after acknowledgement.
 - That Lease list comes from an API read that started after the observation. Until then, an earlier `Programmed` condition is left as it was. `Accepted` does not wait.
 
 **Liveness without cross-clock comparison.**

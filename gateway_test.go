@@ -323,6 +323,83 @@ func TestProgrammedWaitsForReplicas(t *testing.T) {
 	if err := k8s.Update(ctx, peer); err != nil {
 		t.Fatal(err)
 	}
+	waitProgrammed(t, r) // A legacy peer still acknowledges drain without a socket report.
+
+	// An explicit empty report means no sockets. A deleted replica still
+	// counts through its lease duration and margin, then drops out.
+	peer.Annotations[replica.AnnotationOpenPorts] = ""
+	peer.Spec.LeaseDurationSeconds = new(int32(3))
+	if err := k8s.Update(ctx, peer); err != nil {
+		t.Fatal(err)
+	}
+	waitNotProgrammed(t, r, d.gateway.Name)
+	if err := k8s.Delete(ctx, peer); err != nil {
+		t.Fatal(err)
+	}
+	waitProgrammed(t, r)
+}
+
+func waitNotProgrammed(t *testing.T, r *gatewayv1alpha1.MinecraftRoute, gateway string) {
+	t.Helper()
+	eventually(t, "peer bind failure at the existing generation", func() error {
+		p := ourParent(getRoute(t, r), gateway, listener)
+		if p == nil {
+			return errors.New("no parent status")
+		}
+		return expectCondition(p.Conditions, "Programmed", metav1.ConditionFalse, status.ReasonNotProgrammed, r.Generation)
+	})
+}
+
+func TestPeerListenerRecovery(t *testing.T) {
+	needEnvtest(t)
+	t.Parallel()
+	d := startDeployment(t)
+	name := unique("peer-bind")
+	host := name + ".example.com"
+	createBackend(t, name, mctest.NewBackend(t))
+	r := createRoute(t, name, []string{host}, withParents(parentRef(d.gateway.Name, listener)))
+	waitProgrammed(t, r) // Elect the IPv4 replica before starting the peer.
+
+	_, port, err := net.SplitHostPort(d.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := net.JoinHostPort("::1", port)
+	blocker, err := net.Listen("tcp6", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer blocker.Close()
+	extra := freePort()
+	g := gatewayObject(d.gateway.Name)
+	update(t, g, func(g *gwapiv1.Gateway) {
+		g.Spec.Listeners = append(g.Spec.Listeners, javaListener("extra", extra))
+	})
+	other := unique("healthy")
+	createBackend(t, other, mctest.NewBackend(t))
+	healthy := createRoute(t, other, []string{other + ".example.com"}, withParents(parentRef(d.gateway.Name, "extra")))
+	t.Cleanup(startGateway(d.gateway, unique("peer"), "0", func(o *Options) { o.BindAddress = "::1" }))
+	waitNotProgrammed(t, r, d.gateway.Name)
+	waitProgrammed(t, healthy)
+	checkPing := func(address, hostname string) {
+		t.Helper()
+		eventually(t, "Java backend on "+address, func() error {
+			res, err := ping(address, hostname)
+			if err != nil {
+				return err
+			}
+			if res.Status.Description.Text != mctest.BackendMOTD {
+				return fmt.Errorf("status = %+v", res.Status)
+			}
+			return nil
+		})
+	}
+	checkPing(d.addr, host)
+	checkPing(net.JoinHostPort("::1", strconv.Itoa(int(extra))), other+".example.com")
+	if err := blocker.Close(); err != nil {
+		t.Fatal(err)
+	}
+	checkPing(addr, host)
 	waitProgrammed(t, r)
 }
 

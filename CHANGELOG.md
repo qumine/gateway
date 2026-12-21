@@ -4,6 +4,10 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+### Fixed
+
+- [Route status](docs/status.md) now reflects listener bind failures and recovery on live peer replicas in the same Gateway scope. Finish rolling out the upgrade for full coverage.
+
 ## 0.3.0 — 2026-12-21
 
 ### Added
