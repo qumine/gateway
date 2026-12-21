@@ -2,6 +2,8 @@
 
 A player can wait on the loading screen while a controller starts the world. Once a ready endpoint accepts a test connection, Gateway asks the client to reconnect to the same address. If the wait expires, the player sees your retry message.
 
+Players waiting on the same route and ready endpoint set share a TCP check on each replica. Checks start at most once every 500 ms. Each player keeps their own timeout and keep-alives. Gateway checks the route and endpoint again before each transfer.
+
 ## Before you start
 
 - Start with the [local Java route](quickstart.md#2-route-your-first-connection) and a compatible client. Keep the port forward open for both connections. In production use a hostname and port that lead back to Gateway.
