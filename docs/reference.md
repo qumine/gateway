@@ -56,7 +56,7 @@ Compare [release manifests and Helm](manifests.md), then review [upgrade and rol
 
 ## Guarantees and limits
 
-[Connection limits](connections.md) cover session lifetime, reloads and shutdown. [Replica leases](status.md#replica-readiness) govern new joins and route acknowledgements.
+[Connection limits](connections.md) cover session lifetime, reloads and shutdown. [Replica leases](status.md#replica-readiness) govern new joins and route acknowledgements. They also let peers [report activity during a partial status outage](status.md#counters).
 
 ## Design notes
 

@@ -13,6 +13,7 @@ import (
 
 	coordinationv1 "k8s.io/api/coordination/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/validation"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -26,6 +27,7 @@ import (
 const (
 	LabelReplicaScope   = "gateway.qumine.io/replica-scope"
 	AnnotationScope     = "gateway.qumine.io/scope"
+	AnnotationActivity  = "gateway.qumine.io/unreported-activity"
 	AnnotationWatermark = "gateway.qumine.io/applied-route-resource-version"
 )
 
@@ -81,6 +83,8 @@ type Options struct {
 	LeaseDuration time.Duration
 	RenewInterval time.Duration
 	Dataplane     Dataplane
+	// UnreportedActivity supplies a bounded hint for peer counter writers.
+	UnreportedActivity func() string
 	// Builds is the watcher; the barrier waits for its next snapshot.
 	Builds interface {
 		WaitForBuild(ctx context.Context) error
@@ -262,6 +266,19 @@ func (r *Replica) desiredLease(cur *coordinationv1.Lease, watermark uint64, now 
 	}
 	lease.Annotations[AnnotationScope] = r.opts.Scope.Name
 	lease.Annotations[AnnotationWatermark] = strconv.FormatUint(watermark, 10)
+	delete(lease.Annotations, AnnotationActivity)
+	if r.opts.UnreportedActivity != nil {
+		if hint := r.opts.UnreportedActivity(); hint != "" {
+			lease.Annotations[AnnotationActivity] = hint
+			// Never let the optional hint make a serving Lease too large.
+			if validation.ValidateAnnotationsSize(lease.Annotations) != nil {
+				lease.Annotations[AnnotationActivity] = "*"
+				if validation.ValidateAnnotationsSize(lease.Annotations) != nil {
+					delete(lease.Annotations, AnnotationActivity)
+				}
+			}
+		}
+	}
 	if r.opts.PodUID != "" && len(lease.OwnerReferences) == 0 {
 		// The Pod owns its Lease, so a deleted Pod leaves none behind.
 		lease.OwnerReferences = []metav1.OwnerReference{{

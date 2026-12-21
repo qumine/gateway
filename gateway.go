@@ -321,6 +321,7 @@ func New(cfg *rest.Config, o Options, log *slog.Logger) (*Gateway, error) {
 	}
 	g.counters = activity.New(activity.Options{
 		Client: cached, Cache: c, APIReader: direct,
+		LeaseName: replica.LeaseName(o.Identity), LeaseDuration: o.ReplicaLeaseDuration,
 		IntervalOverride: o.ActivityIntervalOverride, WriteFailures: writeFailures.WithLabelValues("counters"),
 		Log: log.With("logger", "counters"),
 	})
@@ -349,7 +350,8 @@ func New(cfg *rest.Config, o Options, log *slog.Logger) (*Gateway, error) {
 		Client: cached, APIReader: direct, Cache: c,
 		Namespace: o.LeaseNamespace, Identity: o.Identity, PodUID: o.PodUID, Scope: scope,
 		LeaseDuration: o.ReplicaLeaseDuration, RenewInterval: o.ReplicaRenewInterval,
-		Dataplane: g.dp, Builds: g.watcher, Log: log.With("logger", "replica"),
+		UnreportedActivity: g.counters.UnreportedActivity,
+		Dataplane:          g.dp, Builds: g.watcher, Log: log.With("logger", "replica"),
 	})
 	g.elector = &status.Elector{
 		Leases: leases, Namespace: o.LeaseNamespace, Name: scope.ElectionLeaseName(), Identity: o.Identity,
