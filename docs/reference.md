@@ -44,7 +44,7 @@ A supported join over a hold limit gets the normal retry message and can still r
 
 ## Bedrock data plane
 
-[Bedrock signaling and media](connections.md#bedrock) must reach the same replica. The selected route and endpoint pair must remain available through the first UDP binding. See [native and cross-play routes](bedrock.md).
+[Bedrock signaling and media](connections.md#bedrock) must reach the same replica. For [external UDP forwarding](helm.md#bedrock-and-upgrades), set `--bedrock-advertise-port` to the public UDP port. Use the Gateway listener port for `gateway explain --port`. The selected route and endpoint pair must remain available through the first UDP binding. See [native and cross-play routes](bedrock.md).
 
 ## Status and the Programmed acknowledgement
 

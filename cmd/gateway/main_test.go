@@ -50,6 +50,11 @@ func TestBedrockAdvertiseAddresses(t *testing.T) {
 		}
 	}
 
+	o, _, _, err := parseFlags([]string{"--bedrock-advertise-port=30132"}, getenv)
+	if err != nil || o.BedrockAdvertisePort != 30132 {
+		t.Fatalf("advertise port = %d, err = %v", o.BedrockAdvertisePort, err)
+	}
+
 	var many []string
 	for i := range 17 {
 		many = append(many, netip.AddrFrom4([4]byte{203, 0, 113, byte(i + 1)}).String())
@@ -61,6 +66,8 @@ func TestBedrockAdvertiseAddresses(t *testing.T) {
 		"--bedrock-advertise-addresses=fe80::1%eth0",
 		"--bedrock-advertise-addresses=0.0.0.0",
 		"--bedrock-advertise-addresses=" + strings.Join(many, ","),
+		"--bedrock-advertise-port=-1",
+		"--bedrock-advertise-port=65536",
 		"--bedrock-max-sessions=0",
 	} {
 		if _, _, _, err := parseFlags([]string{bad}, getenv); err == nil {

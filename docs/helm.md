@@ -68,7 +68,9 @@ Set `voiceChat.enabled=true` to open the optional `voice` listener and Service p
 
 ## Bedrock and upgrades
 
-Bedrock is opt-in. Use `bedrock.enabled=true`, `replicaCount=1` and `bedrock.advertiseAddresses` with the numeric public IPs. The chart uses Recreate for this mode because TCP and UDP must reach the same replica. Use [a native Bedrock or cross-play route](bedrock.md) and expose TCP and UDP 19132 together.
+Bedrock is opt-in. Use `bedrock.enabled=true`, `replicaCount=1` and `bedrock.advertiseAddresses` with the numeric public IPs. The chart uses Recreate for this mode because TCP and UDP must reach the same replica. Use [a native Bedrock or cross-play route](bedrock.md) and choose a shared TCP and UDP listener with `bedrock.port` (default 19132). Choose 1024 through 65535, distinct from Java, voice, metrics and probes.
+
+If an external router forwards UDP 30132 to the Service on UDP 19132, set `bedrock.advertisePort=30132` and keep TCP signaling on 19132. Configure forwarding separately for every advertised IP. This setting changes only the ICE candidates in SDP answers. The Service, Pod sockets and route backend ports stay unchanged. The default value of 0 advertises the listener port.
 
 ```yaml
 replicaCount: 1

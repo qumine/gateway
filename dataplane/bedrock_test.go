@@ -286,20 +286,21 @@ func TestBedrockStatusUnavailable(t *testing.T) {
 }
 
 func TestBedrockJoin(t *testing.T) {
-	st := newSignalingTest(t, BedrockOptions{})
-	w := st.do(http.MethodPost, "/v1/join/12345678901234567890", "play.example.com", "application/sdp", offer)
+	st := newSignalingTest(t, BedrockOptions{AdvertisePort: 30132})
+	w := st.do(http.MethodPost, "/v1/join/12345678901234567890", "play.example.com:19132", "application/sdp", offer)
 	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "application/sdp" {
 		t.Fatalf("response = %d %v %q", w.Code, w.Header(), w.Body)
 	}
 	// The client gets the answer with the relay as the only candidate.
 	if strings.Contains(w.Body.String(), "10.42.0.17") ||
 		!strings.Contains(w.Body.String(), "a=ice-ufrag:SrvUfragXyZ1") ||
-		!strings.Contains(w.Body.String(), "a=candidate:1 1 udp 2130706431 203.0.113.7 19132 typ host\r\n") {
+		!strings.Contains(w.Body.String(), "a=candidate:1 1 udp 2130706431 203.0.113.7 30132 typ host\r\n") {
 		t.Errorf("answer = %q", w.Body)
 	}
 	// The backend gets the offer without candidates.
 	reqs, bodies := st.backend.received()
-	if len(reqs) != 1 || !strings.Contains(bodies[0], "a=ice-ufrag:Cl1E") || strings.Contains(bodies[0], "candidate") ||
+	if len(reqs) != 1 || reqs[0].Host != "play.example.com:19132" ||
+		!strings.Contains(bodies[0], "a=ice-ufrag:Cl1E") || strings.Contains(bodies[0], "candidate") ||
 		reqs[0].URL.Path != "/v1/join/12345678901234567890" || reqs[0].Header.Get("Content-Type") != "application/sdp" ||
 		reqs[0].Header.Get("X-Forwarded-For") != "198.51.100.20" {
 		t.Errorf("backend got %v %q", reqs, bodies)

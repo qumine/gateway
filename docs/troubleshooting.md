@@ -64,7 +64,7 @@ Gateway groups repeated wake requests. If the count increases but no server star
 
 ## Bedrock lists the world but cannot join
 
-Confirm that TCP and UDP 19132 reach the same replica. Check the advertised IP against the address players can reach. A rising number of expired joins in the [metrics](monitoring.md#reading-the-signals) means signaling succeeded but the first UDP binding never arrived. See [Bedrock setup](bedrock.md) for cross-play and native examples.
+Confirm that TCP signaling and UDP media reach the same replica. Check that each advertised IP and public UDP port forwards to the [Bedrock listener](helm.md#bedrock-and-upgrades) (default 19132). A rising number of expired joins in the [metrics](monitoring.md#reading-the-signals) means signaling succeeded but the first UDP binding never arrived. See [Bedrock setup](bedrock.md) for cross-play and native examples.
 
 ## Where to look next
 

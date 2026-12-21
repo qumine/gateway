@@ -4,6 +4,10 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+### Bedrock networking
+
+- [Configure the Bedrock listener port and advertise a separate public UDP port](docs/helm.md#bedrock-and-upgrades) in SDP answers for external port forwarding. Both still default to 19132 in Helm.
+
 ### Added
 
 - [Monitor backend TCP dials, Java handshake results by intent and route acknowledgement time](docs/monitoring.md) with an importable Grafana dashboard and example Prometheus alerts.

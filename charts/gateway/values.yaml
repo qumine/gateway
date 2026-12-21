@@ -36,7 +36,11 @@ voiceChat:
 # Set replicaCount to 1 and supply the numeric IPs for Bedrock.
 bedrock:
   enabled: false
+  # TCP signaling and UDP relay listener and Service port.
+  port: 19132
   advertiseAddresses: []
+  # Public UDP port in SDP only. Zero uses bedrock.port.
+  advertisePort: 0
   # OnDiscovery also wakes on list refreshes. Disabled suppresses both.
   wakePolicy: OnJoin
   # Same-namespace TLS secret covering the Bedrock hostnames. Empty serves HTTP.

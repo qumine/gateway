@@ -31,11 +31,11 @@ spec:
     protocol: TCP
   {{- if .Values.bedrock.enabled }}
   - name: bedrock
-    port: 19132
+    port: {{ .Values.bedrock.port }}
     targetPort: bedrock
     protocol: TCP
   - name: bedrock-rtc
-    port: 19132
+    port: {{ .Values.bedrock.port }}
     targetPort: bedrock-rtc
     protocol: UDP
   {{- end }}

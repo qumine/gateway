@@ -65,6 +65,7 @@ type BedrockOptions struct {
 	// SDP answers, at most nethernet.MaxAdvertiseAddresses. Without them
 	// routing accepts no Bedrock listener.
 	AdvertiseAddresses []netip.Addr
+	AdvertisePort      uint16 // Public UDP port in SDP. Zero follows each listener.
 	// RequestTimeout bounds reading a signaling request after its header
 	// and the exchange with the backend.
 	RequestTimeout time.Duration
@@ -261,7 +262,8 @@ func (s *signaling) join(w http.ResponseWriter, req *http.Request, host string, 
 		res.writeTo(w)
 		return
 	}
-	ufrag, answer, err := nethernet.RewriteAnswer(res.body, s.b.opts.AdvertiseAddresses, uint16(s.port))
+	port := cmp.Or(s.b.opts.AdvertisePort, uint16(s.port))
+	ufrag, answer, err := nethernet.RewriteAnswer(res.body, s.b.opts.AdvertiseAddresses, port)
 	if err != nil {
 		bedrockJoins["error"].Inc()
 		s.debug(req.Context(), cur, "bedrock join failed", "invalid SDP answer")

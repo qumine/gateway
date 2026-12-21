@@ -2,7 +2,7 @@
 
 Start with a NetherNet-capable Bedrock client (26.60+), a compatible backend and a load balancer that delivers both protocols to **one replica**. Replace the example domains and Service names with yours. Apply only the route for your backend.
 
-QuMine Gateway uses [NetherNet](https://mojang.github.io/bedrock-protocol-docs/guides/nether-net-onboarding-guide/). Point the DNS names at the Gateway. Expose **TCP and UDP 19132** on the same address and [enable the listener](helm.md#bedrock-and-upgrades). Legacy RakNet discovery has no hostname and cannot select a world this way.
+QuMine Gateway uses [NetherNet](https://mojang.github.io/bedrock-protocol-docs/guides/nether-net-onboarding-guide/). Point the DNS names at the Gateway. By default, expose **TCP and UDP 19132** on the same address. [Enable the listener and configure any public UDP port mapping](helm.md#bedrock-and-upgrades). Legacy RakNet discovery has no hostname and cannot select a world this way.
 
 The server list uses `GET /v1/join`. The player then joins with `POST /v1/join/{networkId}`. Both requests select a route by HTTP Host. With HTTPS enabled, TLS SNI must agree. The gateway substitutes its reachable UDP address in the SDP answer and binds the first matching STUN check to the selected backend. The backend handles authentication. The relay preserves the DTLS fingerprints and forwards encrypted gameplay.
 

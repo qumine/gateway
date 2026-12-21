@@ -29,7 +29,9 @@ const groups = {
   'Player protocols': {
     'voiceChat.enabled': 'Add the UDP listener and Service port. Requires a [private backend bridge](voice.md).',
     'voiceChat.port': 'Distinct UDP port from 1024 to 65535. Match the advertised voice address.',
-    'bedrock.enabled': 'Expose TCP and UDP 19132 and switch to Recreate. See [Bedrock setup](helm.md#bedrock-and-upgrades).',
+    'bedrock.enabled': 'Expose TCP and UDP and switch to Recreate. See [Bedrock setup](helm.md#bedrock-and-upgrades).',
+    'bedrock.port': 'Shared TCP and UDP listener and Service port. Choose 1024 through 65535, distinct from Java, voice, metrics and probes.',
+    'bedrock.advertisePort': 'Public UDP port in SDP answers. Zero uses the listener port. Configure external forwarding separately.',
     'bedrock.advertiseAddresses': 'Required for Bedrock. Supply up to 16 unique numeric unicast IPs without zones, for example `["192.0.2.10"]`. Replace with reachable addresses.',
     'bedrock.wakePolicy': '`OnJoin` wakes on POST, `OnDiscovery` also on GET, `Disabled` on neither. Requires route opt-in.',
     'bedrock.tlsSecretName': 'Empty uses HTTP. For HTTPS, name a TLS Secret in the release namespace covering all Bedrock hostnames.',
