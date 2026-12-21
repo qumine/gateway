@@ -29,6 +29,7 @@ import (
 	gatewayv1alpha1 "github.com/qumine/gateway/api/gateway/v1alpha1"
 
 	"github.com/qumine/gateway"
+	"github.com/qumine/gateway/internal/explain"
 )
 
 // version is the release, set at build time with -ldflags "-X main.version=...".
@@ -56,7 +57,7 @@ func buildVersion() string {
 
 func run() int {
 	if len(os.Args) > 1 && os.Args[1] == "explain" {
-		return runExplain(os.Args[2:])
+		return explain.Run("gateway explain", os.Args[2:])
 	}
 	o, logs, printVersion, err := parseFlags(os.Args[1:], os.Getenv)
 	if errors.Is(err, flag.ErrHelp) {

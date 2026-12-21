@@ -1,4 +1,5 @@
-package main
+// Package explain predicts Minecraft routing from read-only Kubernetes queries.
+package explain
 
 import (
 	"cmp"
@@ -33,11 +34,11 @@ type explainQuery struct {
 	wakePolicy string
 }
 
-func parseExplain(args []string) (explainQuery, error) {
+func parseExplain(command string, args []string) (explainQuery, error) {
 	var q explainQuery
-	fs := flag.NewFlagSet("gateway explain", flag.ContinueOnError)
+	fs := flag.NewFlagSet(command, flag.ContinueOnError)
 	fs.Usage = func() {
-		fmt.Fprintln(fs.Output(), "Usage: gateway explain HOST [flags]\nPredict routing from Kubernetes without connecting to game servers.")
+		fmt.Fprintf(fs.Output(), "Usage: %s HOST [flags]\nPredict routing from Kubernetes without connecting to game servers.\n", fs.Name())
 		fs.PrintDefaults()
 	}
 	o := gateway.DefaultOptions()
@@ -89,8 +90,9 @@ func parseExplain(args []string) (explainQuery, error) {
 	return q, nil
 }
 
-func runExplain(args []string) int {
-	q, err := parseExplain(args)
+// Run explains a hostname and returns the command exit code.
+func Run(command string, args []string) int {
+	q, err := parseExplain(command, args)
 	if errors.Is(err, flag.ErrHelp) {
 		return 0
 	}

@@ -4,6 +4,10 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+### Added
+
+- Run `qumine-gateway explain HOST` on Linux, macOS or Windows, including as a [kubectl plugin](docs/releases.md#install-the-diagnostics-cli). Release archives include SHA-256 checksums and signed build provenance.
+
 ## 0.3.1 — 2026-12-21
 
 ### Fixed

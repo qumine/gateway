@@ -100,10 +100,22 @@ verify-release-files:
 			awk '{print $$2}' dist/checksums.txt | grep -Fx "$${file##*/}" >/dev/null; \
 			cp "$$file" dist/; \
 		done
+	@set -eu; version=$$(jq -er .version dist/metadata.json); \
+		for os in linux darwin windows; do \
+			ext=tar.gz; if [ "$$os" = windows ]; then ext=zip; fi; \
+			for arch in amd64 arm64; do \
+				file="qumine-gateway_$${version}_$${os}_$$arch.$$ext"; \
+				awk '{print $$2}' dist/checksums.txt | grep -Fx "$$file" >/dev/null; \
+			done; \
+		done
 	cd dist && shasum -a 256 -c checksums.txt
 
 verify-snapshot: verify-release-files
 	@set -eu; version=$$(jq -er .version dist/metadata.json); \
+		cli=bin/qumine-gateway; \
+		tar -xzf "dist/qumine-gateway_$${version}_$$(go env GOOS)_$$(go env GOARCH).tar.gz" -C bin qumine-gateway; \
+		test "$$("$$cli" --version)" = "$$version"; \
+		"$$cli" explain --help; \
 		native=$$(docker version --format '{{.Server.Arch}}'); \
 		for arch in amd64 arm64; do \
 			image="ghcr.io/qumine/gateway:$$version-$$arch"; \
