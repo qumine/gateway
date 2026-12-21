@@ -230,6 +230,8 @@ make test-compat ENVTEST_K8S_VERSION=1.37.x
 make gateway-image  # bin/linux/<arch>/gateway for the Docker daemon, then qumine/gateway:dev from it
 ```
 
+The image build uses the host Go cache. Make and GoReleaser cross-compile static binaries before Docker runs. The [Dockerfile](../Dockerfile) copies the CA bundle from a digest-pinned distroless image and the target binary into separate layers on `scratch`. A version change relinks the binary and leaves the CA layer reusable. The working directory is `/`.
+
 The Bedrock tests use an `httptest` backend. One test sends signaling and media over loopback TCP and UDP and checks that an active session survives listener removal and reattachment. The protocol, relay, replica, status and activity tests use in-memory connections and a fake clock (`testing/synctest`) to check timeouts, keep-alives, lease expiry and wake requests.
 
 The envtest suite runs the gateway against an isolated Kubernetes API server, real sockets and a fake backend. It installs the CRDs from `charts/gateway/crds` and the GatewayClass and Gateway CRDs from Gateway API. Kubernetes 1.35 is the minimum supported version.

@@ -556,7 +556,7 @@ func TestElectorReleasesAfterTheWriter(t *testing.T) {
 					return false, nil, nil
 				})
 				lastWrite := make(chan struct{})
-				e := &Elector{Clientset: cs, Namespace: "qumine-system", Name: "qumine-gateway-x",
+				e := &Elector{Leases: cs.CoordinationV1(), Namespace: "qumine-system", Name: "qumine-gateway-x",
 					Identity: "pod-a", LeaseDuration: 15 * time.Second, RenewDeadline: 10 * time.Second,
 					RetryPeriod: 2 * time.Second, Log: slog.New(slog.DiscardHandler),
 					Lead: func(ctx context.Context) {

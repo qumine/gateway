@@ -27,8 +27,8 @@ import (
 	"k8s.io/apimachinery/pkg/selection"
 	"k8s.io/apimachinery/pkg/types"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
-	"k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	coordinationclient "k8s.io/client-go/kubernetes/typed/coordination/v1"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/leaderelection"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
@@ -294,9 +294,9 @@ func New(cfg *rest.Config, o Options, log *slog.Logger) (*Gateway, error) {
 	if err != nil {
 		return nil, fmt.Errorf("creating the API reader: %w", err)
 	}
-	clientset, err := kubernetes.NewForConfig(cfg)
+	leases, err := coordinationclient.NewForConfig(cfg)
 	if err != nil {
-		return nil, fmt.Errorf("creating the clientset: %w", err)
+		return nil, fmt.Errorf("creating the election Lease client: %w", err)
 	}
 
 	advertise := make([]netip.Addr, 0, len(o.BedrockAdvertiseAddresses))
@@ -344,7 +344,7 @@ func New(cfg *rest.Config, o Options, log *slog.Logger) (*Gateway, error) {
 		Dataplane: g.dp, Builds: g.watcher, Log: log.With("logger", "replica"),
 	})
 	g.elector = &status.Elector{
-		Clientset: clientset, Namespace: o.LeaseNamespace, Name: scope.ElectionLeaseName(), Identity: o.Identity,
+		Leases: leases, Namespace: o.LeaseNamespace, Name: scope.ElectionLeaseName(), Identity: o.Identity,
 		LeaseDuration: o.LeaderLeaseDuration, RenewDeadline: o.LeaderRenewDeadline, RetryPeriod: o.LeaderRetryPeriod,
 		Disabled: !o.LeaderElection, Lead: g.writer.Run, Log: log.With("logger", "election"),
 	}
