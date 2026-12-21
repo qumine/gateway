@@ -27,6 +27,7 @@ verify_gateway() {
 (
   set -e
   verify_gateway checksums.txt
+  if [ -f digests.txt ]; then verify_gateway digests.txt; fi
   while read -r digest archive; do
     case "$archive" in
       qumine-gateway_*.tar.gz|qumine-gateway_*.zip) verify_gateway "$archive" ;;

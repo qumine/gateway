@@ -81,3 +81,7 @@ jobs:
           args: check
       - name: Test signed release tags with temporary SSH keys
         run: bash hack/check-release-test.sh
+      - name: Test draft recovery and registry failures offline
+        run: |
+          python3 hack/release-draft-test.py
+          bash hack/release-registry-test.sh

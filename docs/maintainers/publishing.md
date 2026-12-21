@@ -85,7 +85,15 @@ helm show chart oci://ghcr.io/qumine/charts/qumine-gateway
 
 Download the [release assets](https://github.com/qumine/gateway/releases/latest) to an empty directory and check the SHA-256 sums with `shasum -a 256 -c checksums.txt`. Confirm both image platforms and the [registry access instructions](../helm.md#registry-access). Test the published chart in a disposable cluster.
 
-If a step failed after publishing an artifact, inspect the registry and release first. Reuse an already built chart when retrying its upload. For a change to the released contents, use a new version and leave previous tags and digests intact.
+### Resume an interrupted publication
+
+Inspect the draft and GHCR first. If the chart upload or final promotion failed, dispatch **Release** again on the same signed tag with the same approved commit. CI and the read-only rehearsal repeat. Publication downloads the original draft by asset ID and skips packaging, GoReleaser and new file and image attestations.
+
+The draft must contain exactly six CLI archives, the chart, both manifests, `checksums.txt` and `digests.txt`. The latter records the image index for both the version and short commit tags. Recovery checks GitHub asset digests, the complete checksum list and build provenance for every file and the image index against the release workflow, tag and commit. Both image tags must still serve that index with Linux amd64 and arm64. A missing draft permits a build only when GHCR confirms both tags are unused.
+
+The workflow probes GHCR before each chart push, including after a failed push. It accepts an existing chart only when the layer and downloaded archive match the draft. Before promotion it checks the chart manifest digest again, both image tags, the signed tag object and the draft and asset IDs. Only the highest stable chart version advances `latest`.
+
+Stop on incomplete uploads, missing provenance, changed tags or conflicting content. Inspect the failed run and package permissions. Leave existing tags and digests intact and prepare a new version if the original evidence cannot be verified. Test recovery offline with `python3 hack/release-draft-test.py` and `bash hack/release-registry-test.sh`.
 
 ## Discord announcements
 
