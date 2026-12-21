@@ -314,7 +314,7 @@ func (s *signaling) forward(req *http.Request, host string, b *routing.Binding, 
 	case len(be.Endpoints) == 0 || len(be.Media) != len(be.Endpoints):
 		return nil, b, bedrockPair{}, "no ready endpoint"
 	}
-	conn, idx, err := dialEndpoint(ctx, be.Endpoints, s.b.opts.DialTimeout, s.b.opts.Dial)
+	conn, idx, err := dialEndpoint(ctx, "bedrock", be.Endpoints, s.b.opts.DialTimeout, s.b.opts.Dial)
 	cur, serving := s.b.router.Route(s.port, host)
 	if !serving || ctx.Err() != nil {
 		if conn != nil {

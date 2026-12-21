@@ -7,18 +7,29 @@ import (
 	"sync"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	coordinationv1 "k8s.io/api/coordination/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/metrics"
 
 	gatewayv1alpha1 "github.com/qumine/gateway/api/gateway/v1alpha1"
 
 	"github.com/qumine/gateway/replica"
 )
 
+var ackDuration = prometheus.NewHistogram(prometheus.HistogramOpts{
+	Name:    "qumine_gateway_route_ack_duration_seconds",
+	Help:    "Time from first observing a route generation to confirming all live replicas applied it.",
+	Buckets: []float64{.01, .05, .1, .25, .5, 1, 2.5, 5, 10, 15, 30, 60, 120, 300},
+})
+
+func init() { metrics.Registry.MustRegister(ackDuration) }
+
 // genObservation is when the writer first saw a route generation, and at
 // which resourceVersion: the change that produced it, or a later one.
 type genObservation struct {
+	recorded   bool
 	generation int64
 	rv         uint64
 	at         time.Time
@@ -225,6 +236,9 @@ func (w *Writer) acknowledged(ctx context.Context, r *gatewayv1alpha1.MinecraftR
 		}
 		ack, skipped := w.acks.applied(leases, obs.rv, at, !cached)
 		if !ack || !skipped || !cached {
+			if ack && !obs.recorded {
+				w.acks.recordAck(r)
+			}
 			return ack, nil
 		}
 		// A stalled Lease watch makes a renewing replica look expired, or
@@ -232,6 +246,19 @@ func (w *Writer) acknowledged(ctx context.Context, r *gatewayv1alpha1.MinecraftR
 		// start, may leave one out.
 		cached = false
 	}
+}
+
+// Status retries and later Lease events can confirm the same generation again.
+func (a *ackState) recordAck(r *gatewayv1alpha1.MinecraftRoute) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	obs, ok := a.gens[r.UID]
+	if !ok || obs.generation != r.Generation || obs.recorded {
+		return
+	}
+	obs.recorded = true
+	a.gens[r.UID] = obs
+	ackDuration.Observe(time.Since(obs.at).Seconds())
 }
 
 // applied reports whether every replica live at t applied rv, and whether

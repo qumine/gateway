@@ -14,6 +14,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
 	"k8s.io/apimachinery/pkg/types"
 
 	gatewayv1alpha1 "github.com/qumine/gateway/api/gateway/v1alpha1"
@@ -232,6 +234,26 @@ func TestCountedConnections(t *testing.T) {
 }
 
 func TestUnavailable(t *testing.T) {
+	checkIncrease := func(counter prometheus.Counter, want float64) {
+		t.Helper()
+		var before dto.Metric
+		if err := counter.Write(&before); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			var after dto.Metric
+			if err := counter.Write(&after); err != nil {
+				t.Fatal(err)
+			}
+			if got := after.GetCounter().GetValue() - before.GetCounter().GetValue(); got != want {
+				t.Errorf("%v increased by %v, want %v", after.Label, got, want)
+			}
+		})
+	}
+	checkIncrease(dialFailures.WithLabelValues("java", "timeout"), 4)
+	checkIncrease(handshakes.WithLabelValues("status", resultUnavailable), 6)
+	checkIncrease(handshakes.WithLabelValues("login", resultUnavailable), 6)
+	checkIncrease(handshakes.WithLabelValues("transfer", resultNoRoute), 1)
 	synctest.Test(t, func(t *testing.T) {
 		drained := binding("drained", true)
 		drained.Drain = true
@@ -294,7 +316,7 @@ func TestUnavailable(t *testing.T) {
 		if got := backend.Received(); len(got) != 2 || len(got[0].Bytes)+len(got[1].Bytes) != 0 {
 			t.Errorf("backend received %+v", got)
 		}
-		for _, intent := range []minecraft.Intent{minecraft.IntentStatus, minecraft.IntentLogin} {
+		for _, intent := range []minecraft.Intent{minecraft.IntentStatus, minecraft.IntentLogin, minecraft.IntentTransfer} {
 			if err := mctest.ExpectClosed(connect(t.Context(), t, j), "silent.example.com", intent); err != nil {
 				t.Errorf("route without unavailable response, %v: %v", intent, err)
 			}

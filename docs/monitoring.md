@@ -65,6 +65,10 @@ All Gateway labels use fixed values. Find a specific route in the logs or its Ku
 | Metric with prefix `qumine_gateway_` | Interpretation |
 | --- | --- |
 | `connections_total{result}` | Java only, including status probes. Results are `proxied`, `unavailable`, `closed`, `no_route`, `malformed`, `refused` and `legacy_answered`. A silent TCP probe admitted to handshake processing counts as malformed. Hostless legacy pings count as closed. |
+| `java_handshakes_total{intent,result}` | One routing result per admitted Java connection. Intents are `status`, `login`, `transfer`, `legacy` and `unknown` (unreadable or invalid handshake). Results match `connections_total` except for pre-handshake refusals. `proxied` means a backend was selected after rechecking readiness. Replay and authentication can still fail. |
+| `backend_dial_duration_seconds{protocol}` | Classic histogram per TCP attempt to a ready Java endpoint (`java`) or Bedrock signaling endpoint (`bedrock`), including retries, failures and Java hold readiness probes. No sample for an empty endpoint list. Excludes UDP, voice, handshake replay and session time. |
+| `backend_dial_failures_total{protocol,reason}` | Failed attempts by `timeout`, `canceled` or `error` (other errors including refused connections). A successful retry can follow a failure. Use the dial histogram’s `_count` for all attempts. |
+| `route_ack_duration_seconds` | Classic histogram from the elected writer’s first observation of a generation until it confirms all live replicas applied it. Includes the initial Lease safety window and excludes the status write. Recorded once per observed generation per writer tenure, including existing routes on takeover. Pending or superseded generations that never pass the check contribute no sample. |
 | `proxied_connections`, `counted_connections` | Current Java connections and Bedrock sessions, and the subset counted toward activity. Neither is an authenticated player count. |
 | `wake_requests_total{trigger}` | Requests before per-route coalescing. Triggers are `java_login` (including transfers), `bedrock_join` and `bedrock_discovery`. These are not completed starts. |
 | `java_admission_refusals_total{limit}` | `pending` counts early socket refusals (also in `connections_total`). `held`, `held_route` and `held_ip` break down refused holds in that priority order (also in `holds_total`). |
@@ -78,6 +82,14 @@ All Gateway labels use fixed values. Find a specific route in the logs or its Ku
 | `status_write_failures_total{kind}` | Failed activity writes (`counters`), elected writes (`status`) or informer setup (`watch`). Retries count even when repeated log messages are suppressed. |
 
 The binary exposes the standard Go and process collectors and keeps the status writer’s `workqueue_*` metrics with `name="status"`. Extended Go runtime histograms and unused controller and webhook collectors are no longer enabled by importing the full controller manager.
+
+## Dashboard and alerts
+
+Download the [Grafana dashboard JSON](../config/monitoring/grafana.json). In Grafana, choose **Dashboards → New → Import**, upload the JSON and select your Prometheus data source. Panels use five-minute rates and show latency percentiles only when events occur.
+
+Save the [example alert rules](../config/monitoring/alerts.yaml) on the Prometheus server. Run `promtool check rules alerts.yaml`, include the file under `rule_files` and reload Prometheus. The rules flag unavailable replicas, repeated dial failures and completed acknowledgements over one minute. Check [route status](status.md) directly for stalled acknowledgements. A target removed from discovery also disappears from `up`.
+
+Both files assume the discovery job above. Adapt the job name, grouping labels and thresholds before use. Include a cluster label in aggregations if several clusters share a data source. Neither file is installed by Helm.
 
 ## Query examples
 

@@ -120,7 +120,7 @@ func (j *pendingJava) serveConn(ctx, hard context.Context, conn net.Conn, port i
 	br := bufio.NewReaderSize(conn, 1536)
 	first, err := br.Peek(1)
 	if err != nil {
-		connections[resultMalformed].Inc()
+		recordHandshake("unknown", resultMalformed)
 		return
 	}
 	if first[0] == minecraft.LegacyPingByte {
@@ -136,20 +136,20 @@ func (j *pendingJava) serveConn(ctx, hard context.Context, conn net.Conn, port i
 	raw, payload, err := minecraft.ReadFrame(br, minecraft.MaxHandshake)
 	if err != nil {
 		log.LogAttrs(ctx, slog.LevelDebug, "reading handshake", slog.Int("port", int(port)))
-		connections[resultMalformed].Inc()
+		recordHandshake("unknown", resultMalformed)
 		return
 	}
 	hs, err := minecraft.ParseHandshake(payload)
 	if err != nil {
 		log.LogAttrs(ctx, slog.LevelDebug, "parsing handshake", slog.Int("port", int(port)), slog.Any("err", err))
-		connections[resultMalformed].Inc()
+		recordHandshake("unknown", resultMalformed)
 		return
 	}
 	host := hs.Hostname()
 	b, serving := j.router.Route(port, host)
 	if !serving || b == nil {
 		log.LogAttrs(ctx, slog.LevelDebug, "no route", slog.Int("port", int(port)), slog.Bool("serving", serving))
-		connections[resultNoRoute].Inc()
+		recordHandshake(hs.Intent.String(), resultNoRoute)
 		closeGracefully(conn, br)
 		return
 	}
@@ -159,11 +159,11 @@ func (j *pendingJava) serveConn(ctx, hard context.Context, conn net.Conn, port i
 	}
 	switch {
 	case backend != nil:
-		connections[resultProxied].Inc()
+		recordHandshake(hs.Intent.String(), resultProxied)
 		j.proxy(hard, log, conn, br, backend, raw, hs.Intent.IsLogin(), cur)
 	case cur == nil:
 		log.LogAttrs(ctx, slog.LevelDebug, "not forwarded", slog.String("reason", why))
-		connections[resultNoRoute].Inc()
+		recordHandshake(hs.Intent.String(), resultNoRoute)
 		if hs.Intent.IsLogin() {
 			j.hold(ctx, log, conn, br, hs, port, b, true)
 		}
@@ -186,7 +186,7 @@ func (j *Java) connect(ctx context.Context, b *routing.Binding) (net.Conn, netip
 		return nil, netip.AddrPort{}, "no ready endpoint"
 	}
 	eps := b.Backend.Endpoints
-	conn, i, err := dialEndpoint(ctx, eps, j.opts.DialTimeout, j.opts.Dial)
+	conn, i, err := dialEndpoint(ctx, "java", eps, j.opts.DialTimeout, j.opts.Dial)
 	if err != nil {
 		return nil, netip.AddrPort{}, "dial failed"
 	}
@@ -223,10 +223,10 @@ func (j *pendingJava) unavailable(ctx context.Context, log *slog.Logger, conn ne
 	defer closeGracefully(conn, br)
 	u := b.Unavailable
 	if u == nil {
-		connections[resultClosed].Inc()
+		recordHandshake(hs.Intent.String(), resultClosed)
 		return
 	}
-	connections[resultUnavailable].Inc()
+	recordHandshake(hs.Intent.String(), resultUnavailable)
 	if hs.Intent.IsLogin() {
 		if u.WakeOnJoin {
 			wakes["java_login"].Inc()
@@ -278,9 +278,9 @@ func (j *pendingJava) serveLegacy(ctx, hard context.Context, log *slog.Logger, c
 	p, _, err := minecraft.ParseLegacyPing(buf)
 	if err != nil || p.Format != minecraft.Legacy16 {
 		if err != nil {
-			connections[resultMalformed].Inc()
+			recordHandshake("legacy", resultMalformed)
 		} else {
-			connections[resultClosed].Inc()
+			recordHandshake("legacy", resultClosed)
 		}
 		closeGracefully(conn, br)
 		return
@@ -288,18 +288,18 @@ func (j *pendingJava) serveLegacy(ctx, hard context.Context, log *slog.Logger, c
 	host := minecraft.ServerHostname(p.Hostname)
 	b, serving := j.router.Route(port, host)
 	if !serving || b == nil {
-		connections[resultNoRoute].Inc()
+		recordHandshake("legacy", resultNoRoute)
 		closeGracefully(conn, br)
 		return
 	}
 	backend, b, _ := j.forward(ctx, port, host, b)
 	switch {
 	case backend != nil:
-		connections[resultProxied].Inc()
+		recordHandshake("legacy", resultProxied)
 		j.proxy(hard, log, conn, br, backend, buf, false, b)
 		return
 	case b == nil:
-		connections[resultNoRoute].Inc()
+		recordHandshake("legacy", resultNoRoute)
 		closeGracefully(conn, br)
 		return
 	}
@@ -310,7 +310,7 @@ func (j *pendingJava) serveLegacy(ctx, hard context.Context, log *slog.Logger, c
 			result = resultLegacy
 		}
 	}
-	connections[result].Inc()
+	recordHandshake("legacy", result)
 	closeGracefully(conn, br)
 }
 

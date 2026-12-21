@@ -1,0 +1,295 @@
+{
+  "__inputs": [
+    {
+      "name": "DS_PROMETHEUS",
+      "label": "Prometheus",
+      "type": "datasource",
+      "pluginId": "prometheus",
+      "pluginName": "Prometheus"
+    }
+  ],
+  "title": "QuMine Gateway",
+  "uid": "qumine-gateway",
+  "schemaVersion": 39,
+  "version": 1,
+  "timezone": "browser",
+  "refresh": "30s",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Serving by replica (1 = serving)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "qumine_gateway_serving{job=\"qumine-gateway\"}",
+          "legendFormat": "{{namespace}}/{{release}} {{instance}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Forwarded connections by replica",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "qumine_gateway_proxied_connections{job=\"qumine-gateway\"}",
+          "legendFormat": "{{namespace}}/{{release}} {{instance}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Java handshakes by routing result",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "sum by (namespace, release, intent, result) (rate(qumine_gateway_java_handshakes_total{job=\"qumine-gateway\"}[5m]))",
+          "legendFormat": "{{namespace}}/{{release}} {{intent}} {{result}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Bedrock joins",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "sum by (namespace, release, result) (rate(qumine_gateway_bedrock_joins_total{job=\"qumine-gateway\"}[5m]))",
+          "legendFormat": "{{namespace}}/{{release}} {{result}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Backend TCP dial time · p95",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "histogram_quantile(0.95, sum by (namespace, release, protocol, le) (rate(qumine_gateway_backend_dial_duration_seconds_bucket{job=\"qumine-gateway\"}[5m])))",
+          "legendFormat": "{{namespace}}/{{release}} {{protocol}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Failed backend TCP attempts",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "sum by (namespace, release, protocol, reason) (rate(qumine_gateway_backend_dial_failures_total{job=\"qumine-gateway\"}[5m]))",
+          "legendFormat": "{{namespace}}/{{release}} {{protocol}} {{reason}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Route acknowledgement time · p95",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "histogram_quantile(0.95, sum by (namespace, release, le) (rate(qumine_gateway_route_ack_duration_seconds_bucket{job=\"qumine-gateway\"}[5m])))",
+          "legendFormat": "{{namespace}}/{{release}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Failed status writes",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "sum by (namespace, release, kind) (rate(qumine_gateway_status_write_failures_total{job=\"qumine-gateway\"}[5m]))",
+          "legendFormat": "{{namespace}}/{{release}} {{kind}}",
+          "range": true
+        }
+      ]
+    }
+  ]
+}

@@ -1,6 +1,11 @@
 package dataplane
 
 import (
+	"context"
+	"errors"
+	"net"
+	"time"
+
 	"github.com/prometheus/client_golang/prometheus"
 	"sigs.k8s.io/controller-runtime/pkg/metrics"
 )
@@ -26,8 +31,7 @@ const (
 	holdMalformed   = "malformed"
 )
 
-// Bind the finite label sets once. This exposes zeroes before the first
-// event and keeps CounterVec label validation and locks off the packet path.
+// Bind single-label counters once to keep vector lookups off the packet path.
 func counters(name, help, label string, values ...string) map[string]prometheus.Counter {
 	vec := prometheus.NewCounterVec(prometheus.CounterOpts{Name: "qumine_gateway_" + name, Help: help}, []string{label})
 	out := make(map[string]prometheus.Counter, len(values))
@@ -39,6 +43,19 @@ func counters(name, help, label string, values ...string) map[string]prometheus.
 }
 
 var (
+	handshakes = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "qumine_gateway_java_handshakes_total",
+		Help: "Java handshake attempts by intent and routing result.",
+	}, []string{"intent", "result"})
+	dialDuration = prometheus.NewHistogramVec(prometheus.HistogramOpts{
+		Name:    "qumine_gateway_backend_dial_duration_seconds",
+		Help:    "Time spent per backend TCP dial attempt, including retries and failures.",
+		Buckets: []float64{.001, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 30},
+	}, []string{"protocol"})
+	dialFailures = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "qumine_gateway_backend_dial_failures_total",
+		Help: "Failed backend TCP dial attempts by protocol and reason.",
+	}, []string{"protocol", "reason"})
 	connections = counters("connections_total", "Java connections by routing result, including status pings.", "result",
 		resultProxied, resultUnavailable, resultClosed, resultNoRoute, resultMalformed, resultLegacy, "refused")
 	refusals = counters("java_admission_refusals_total", "Java admission refusals by capacity limit.", "limit", "pending", "held", "held_ip", "held_route")
@@ -80,6 +97,44 @@ var (
 	})
 )
 
+func recordHandshake(intent, result string) {
+	connections[result].Inc()
+	handshakes.WithLabelValues(intent, result).Inc()
+}
+
+func recordDial(protocol string, start time.Time, err error) {
+	dialDuration.WithLabelValues(protocol).Observe(time.Since(start).Seconds())
+	if err == nil {
+		return
+	}
+	reason := "error"
+	if errors.Is(err, context.Canceled) {
+		reason = "canceled"
+	} else if e, ok := errors.AsType[net.Error](err); ok && e.Timeout() {
+		reason = "timeout"
+	}
+	dialFailures.WithLabelValues(protocol, reason).Inc()
+}
+
 func init() {
+	metrics.Registry.MustRegister(handshakes, dialDuration, dialFailures)
+	for _, protocol := range []string{"java", "bedrock"} {
+		dialDuration.WithLabelValues(protocol)
+		for _, reason := range []string{"timeout", "canceled", "error"} {
+			dialFailures.WithLabelValues(protocol, reason)
+		}
+	}
+	for _, intent := range []string{"status", "login", "transfer", "legacy"} {
+		for _, result := range []string{resultProxied, resultClosed, resultNoRoute} {
+			handshakes.WithLabelValues(intent, result)
+		}
+		if intent != "legacy" {
+			handshakes.WithLabelValues(intent, resultUnavailable)
+		}
+	}
+	handshakes.WithLabelValues("legacy", resultLegacy)
+	handshakes.WithLabelValues("legacy", resultMalformed)
+	handshakes.WithLabelValues("unknown", resultMalformed)
+
 	metrics.Registry.MustRegister(openConnections, countedConnections, heldConnections, holdDuration, bedrockPending, bedrockSessions)
 }
