@@ -643,7 +643,7 @@ func TestCacheStartupFailure(t *testing.T) {
 }
 
 func TestGatewayScrape(t *testing.T) {
-	g := &Gateway{opts: Options{MetricsAddress: "127.0.0.1:0"}, dp: dataplane.New(dataplane.Options{})}
+	g := &Gateway{writer: &status.Writer{}, opts: Options{MetricsAddress: "127.0.0.1:0"}, dp: dataplane.New(dataplane.Options{})}
 	servers, err := g.listen()
 	if err != nil {
 		t.Fatal(err)
@@ -663,6 +663,8 @@ func TestGatewayScrape(t *testing.T) {
 			`qumine_gateway_backend_dial_failures_total{protocol="java",reason="timeout"} `,
 			`qumine_gateway_java_handshakes_total{intent="transfer",result="proxied"} `,
 			"qumine_gateway_route_ack_duration_seconds_count ",
+			"qumine_gateway_route_ack_pending 0\n",
+			"qumine_gateway_route_ack_oldest_pending_seconds 0\n",
 			"qumine_gateway_serving " + serving + "\n",
 			"qumine_gateway_connections_total{result=\"no_route\"} ",
 			"qumine_gateway_holds_total{outcome=\"refused\"} ",

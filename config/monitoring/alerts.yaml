@@ -34,3 +34,19 @@ groups:
         annotations:
           summary: 'Route acknowledgement exceeded one minute for {{ $labels.namespace }}/{{ $labels.release }}'
           description: Inspect replica Leases and route Programmed conditions. Only completed acknowledgements are measured.
+      - alert: QuMineGatewayRouteAcknowledgementStalled
+        expr: qumine_gateway_route_ack_oldest_pending_seconds{job="qumine-gateway"} > 60
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Route acknowledgement stalled on {{ $labels.instance }}'
+          description: Check replica Lease watermarks, route watches and API read errors.
+      - alert: QuMineGatewayListenerBindFailed
+        expr: qumine_gateway_listener_bind_failures{job="qumine-gateway"} > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Listener bind failure on {{ $labels.instance }}'
+          description: Check listener port conflicts and socket permissions on this replica.

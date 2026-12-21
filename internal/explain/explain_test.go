@@ -1,10 +1,13 @@
 package explain
 
 import (
+	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -13,6 +16,7 @@ import (
 
 	"github.com/qumine/gateway"
 	api "github.com/qumine/gateway/api/gateway/v1alpha1"
+	"github.com/qumine/gateway/replica"
 	"github.com/qumine/gateway/routing"
 )
 
@@ -37,18 +41,25 @@ func TestExplain(t *testing.T) {
 	ep := &discoveryv1.EndpointSlice{Namespace: "games", Name: "targets", Labels: map[string]string{discoveryv1.LabelServiceName: "game"},
 		AddressType: discoveryv1.AddressTypeIPv4, Ports: []discoveryv1.EndpointPort{{Port: new(int32(25565))}}, Endpoints: []discoveryv1.Endpoint{{Addresses: []string{"127.0.0.1"}}}}
 	ready := r.DeepCopy()
+	ready.ResourceVersion = "101"
 	ready.Name = "ready"
 	ready.Spec.Hostnames = []gwapiv1.Hostname{"ready.example.org"}
 	ready.Spec.Drain = false
 	ready.Status.Parents[0].Conditions[0].ObservedGeneration = ready.Generation
 	ready.Status.Parents[0].Conditions[0].Status = metav1.ConditionFalse
-	reader := fake.NewClientBuilder().WithScheme(gateway.NewScheme()).WithObjects(class, gw, r, ready, svc, ep).Build()
+	unknown := ready.DeepCopy()
+	unknown.Name = "unknown"
+	unknown.Spec.Hostnames = []gwapiv1.Hostname{"unknown.example.org"}
+	unknown.Status.Parents[0].Conditions[0].Status = metav1.ConditionUnknown
+	reader := fake.NewClientBuilder().WithScheme(gateway.NewScheme()).WithObjects(class, gw, r, ready, unknown, svc, ep).Build()
 	for _, tc := range []struct {
 		args string
 		want []string
 	}{
 		{"Play.Example.org. --gateway games/edge", []string{"listener java", "MinecraftRoute games/world generation 2 matches *.example.org", "ready endpoints=1 drain=true", "Unavailable for new connections", "login/transfer=true", "status ping never wakes", "hold=1m0s", "Programmed=True observedGeneration=1 acknowledged=false"}},
 		{"ready.example.org", []string{"games/ready generation 2 matches ready.example.org", "Eligible for forwarding", "Programmed=False observedGeneration=2 acknowledged=true"}},
+		{"unknown.example.org", []string{"Programmed=Unknown observedGeneration=2 acknowledged=false"}},
+		{"unknown.example.org --output json", []string{`"programmed":"Unknown","observedGeneration":2,"acknowledged":false`}},
 		{"reserved.example.org", []string{"listener reserved", "No matching route"}},
 		{"play.example.org --gateway games/other", []string{"No serving listener"}},
 		{"play.example.org --port 19132", []string{"Protocol mismatch"}},
@@ -68,7 +79,9 @@ func TestExplain(t *testing.T) {
 				t.Fatal(err)
 			}
 			var out strings.Builder
-			q.explain(&out, *in)
+			if err := q.explain(&out, *in, nil); err != nil {
+				t.Fatal(err)
+			}
 			for _, want := range tc.want {
 				if !strings.Contains(out.String(), want) {
 					t.Errorf("missing %q in %s", want, out.String())
@@ -76,4 +89,49 @@ func TestExplain(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("replica evidence is separate from acknowledgement", func(t *testing.T) {
+		q, err := parseExplain("qumine-gateway explain", strings.Fields("ready.example.org --gateway games/edge --output json --replicas --lease-namespace infra"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		in, err := routing.ReadInput(t.Context(), reader, q.opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		scope := replica.ScopeFor(q.opts.Gateway).Hash
+		lease := func(name, ns, hash, wm string, ports *string) *coordinationv1.Lease {
+			l := &coordinationv1.Lease{Name: name, Namespace: ns, Labels: map[string]string{replica.LabelReplicaScope: hash}, Annotations: map[string]string{replica.AnnotationWatermark: wm, replica.AnnotationActivity: "private"}}
+			if ports != nil {
+				l.Annotations[replica.AnnotationOpenPorts] = *ports
+			}
+			return l
+		}
+		leases := fake.NewClientBuilder().WithScheme(gateway.NewScheme()).WithObjects(
+			lease("legacy", "infra", scope, "bad", nil),
+			lease("broken", "infra", scope, "100", new("")),
+			lease("healthy", "infra", scope, "101", new("19132,25565")),
+			lease("malformed", "infra", scope, "", new("bad")),
+			lease("foreign", "infra", replica.ScopeFor(nil).Hash, "1", new("")),
+			lease("elsewhere", "other", scope, "1", new("")),
+		).Build()
+		var out strings.Builder
+		if err := q.explain(&out, *in, leases); err != nil {
+			t.Fatal(err)
+		}
+		var d prediction
+		if err := json.Unmarshal([]byte(out.String()), &d); err != nil {
+			t.Fatal(err)
+		}
+		want := []leaseEvidence{{"broken", "belowCurrentVersion", "missing"}, {"healthy", "coversCurrentVersion", "open"}, {"legacy", "unknown", "unknown"}, {"malformed", "unknown", "unknown"}}
+		if d.Result != "eligible" || len(d.Parents) != 1 || d.Parents[0].Acknowledged == nil || !*d.Parents[0].Acknowledged {
+			t.Fatal(out.String())
+		}
+		if d.Replicas == nil || !slices.Equal(d.Replicas.Items, want) {
+			t.Fatal(out.String())
+		}
+		if strings.Contains(out.String(), "private") || strings.Contains(out.String(), "127.0.0.1") {
+			t.Fatal(out.String())
+		}
+	})
 }
