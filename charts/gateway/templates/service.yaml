@@ -1,3 +1,4 @@
+{{- $javaEnabled := dig "javaEnabled" true .Values.gateway -}}
 apiVersion: v1
 kind: Service
 metadata:
@@ -25,10 +26,12 @@ spec:
     targetPort: voice
     protocol: UDP
   {{- end }}
+  {{- if $javaEnabled }}
   - name: minecraft
     port: {{ .Values.gateway.javaPort }}
     targetPort: minecraft
     protocol: TCP
+  {{- end }}
   {{- if .Values.bedrock.enabled }}
   - name: bedrock
     port: {{ .Values.bedrock.port }}

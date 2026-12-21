@@ -4,6 +4,8 @@ Look up [Helm values](https://gateway.qumine.io/docs/values/), [chart defaults](
 
 The [latest stable release](https://github.com/qumine/gateway/releases/latest) is available as `ghcr.io/qumine/gateway:latest`. Install the matching chart from `oci://ghcr.io/qumine/charts/qumine-gateway`. See [how Helm selects an image](helm.md#choosing-a-release).
 
+The chart enables Java by default. Set `gateway.javaEnabled=false` with `bedrock.enabled=true` for [separate Java and Bedrock releases](helm.md#separate-java-and-bedrock-releases). Simple Voice Chat requires Java. Every release serving Bedrock requires one replica and numeric advertise addresses.
+
 ## Explain a hostname
 
 Use the [standalone CLI or kubectl plugin](releases.md#install-the-diagnostics-cli) with the same Gateway scope as the deployment. For plugin use, replace `qumine-gateway` with `kubectl qumine-gateway`. From source, use `go run ./cmd/qumine-gateway`. The image still supports `gateway explain HOST`. For the [quickstart](quickstart.md), use the listener port 25565 even when the local port forward uses 25566.

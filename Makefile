@@ -154,11 +154,20 @@ chart:
 	fi
 	@out=$$($(TEMPLATE) $(BEDROCK_VALUES)) && \
 		test "$$(echo "$$out" | grep -Ec '(containerPort|port): 19132$$')" = 5 && \
+		test "$$(echo "$$out" | grep -Ec '(containerPort|port): 25565$$')" = 3 && \
 		! echo "$$out" | grep -q -- '--bedrock-advertise-port'
+	@out=$$($(TEMPLATE) $(BEDROCK_VALUES) --set gateway.javaEnabled=false,gateway.createClass=false,gateway.name=bedrock) && \
+		test "$$(echo "$$out" | grep -Ec '(containerPort|port): 19132$$')" = 5 && \
+		! echo "$$out" | grep -Eq '25565|name: java$$|kind: GatewayClass$$'
+	@# Helm removes null keys, simulating reused values from before javaEnabled.
+	@out=$$($(TEMPLATE) --set gateway.javaEnabled=null) && \
+		test "$$(echo "$$out" | grep -Ec '(containerPort|port): 25565$$')" = 3
+	@if $(TEMPLATE) --set-string gateway.javaEnabled=false >/dev/null 2>&1; then echo 'string javaEnabled accepted'; exit 1; fi
+	@if $(TEMPLATE) --set gateway.javaEnabled=false >/dev/null 2>&1; then echo 'empty listener list accepted'; exit 1; fi
 	@out=$$($(TEMPLATE) $(BEDROCK_VALUES) --set bedrock.port=19133,bedrock.advertisePort=30132) && \
 		test "$$(echo "$$out" | grep -Ec '(containerPort|port): 19133$$')" = 5 && \
 		echo "$$out" | grep -q -- '--bedrock-advertise-port=30132'
-	@for bad in replicaCount=2 bedrock.port=1023 bedrock.port=65536 bedrock.port=25565 \
+	@for bad in gateway.javaEnabled=false,voiceChat.enabled=true replicaCount=2 bedrock.port=1023 bedrock.port=65536 bedrock.port=25565 \
 		bedrock.port=8080 bedrock.port=8081 bedrock.port=24454,voiceChat.enabled=true \
 		bedrock.advertisePort=-1 bedrock.advertisePort=65536 bedrock.advertisePort=1.5; do \
 		if $(TEMPLATE) $(BEDROCK_VALUES) --set "$$bad" >/dev/null 2>&1; then \

@@ -81,6 +81,33 @@ Scrape each Pod on the named `metrics` port. Use [Prometheus or VictoriaMetrics 
 
 Set `voiceChat.enabled=true` to open the optional `voice` listener and Service port `voiceChat.port` (UDP 24454). Use an address that preserves the client's source tuple across replicas. Backends require the private agent bridge and an upgraded route CRD. See [installation, limits and rollback](voice.md).
 
+## Separate Java and Bedrock releases
+
+Keep Java on two or more replicas while Bedrock uses one. For a combined Gateway, leave `gateway.javaEnabled=true` (the default) and follow [Bedrock setup](#bedrock-and-upgrades). Simple Voice Chat belongs on the Java release.
+
+Check that `helm show values oci://ghcr.io/qumine/charts/qumine-gateway` lists `gateway.javaEnabled` before installing. Older charts silently ignore the setting and expose Java.
+
+The following example requests two LoadBalancers. Reserve a reachable address for Bedrock with your provider and replace `192.0.2.5` below. Advertising an address does not allocate it. Apply the [namespace restrictions](#public-access) to both releases on shared clusters.
+
+```sh
+chart=oci://ghcr.io/qumine/charts/qumine-gateway
+helm install java "$chart" -n qumine-system --create-namespace \
+  --set gateway.name=minecraft-java
+helm install bedrock "$chart" -n qumine-system \
+  --set gateway.name=minecraft-bedrock,gateway.createClass=false \
+  --set gateway.javaEnabled=false,bedrock.enabled=true,replicaCount=1 \
+  --set 'bedrock.advertiseAddresses[0]=192.0.2.5'
+```
+
+Use distinct release and Gateway names. Here Java owns the shared `qumine-minecraft` GatewayClass. Keep that release installed while Bedrock depends on it, or manage the class separately and set `gateway.createClass=false` on both from the start.
+
+| DNS name | Service and public ports | Route parent in `qumine-system` | `sectionName` |
+| --- | --- | --- | --- |
+| `play.example.org` | `java-gateway` TCP 25565 | `minecraft-java` | `java` |
+| `bedrock.example.org` | `bedrock-gateway` TCP and UDP 19132 | `minecraft-bedrock` | `bedrock` |
+
+Point each hostname at its own Service address and use it in the corresponding MinecraftRoute. DNS address records cannot select an IP by port. For one hostname, use a shared frontend that forwards each port and protocol to the correct Service. Keep both Bedrock protocols on the same replica. Adapt the [route examples](bedrock.md) to these parents and keep backend ports aligned with the ready Service endpoints.
+
 ## Bedrock and upgrades
 
 Bedrock is opt-in. Use `bedrock.enabled=true`, `replicaCount=1` and `bedrock.advertiseAddresses` with the numeric public IPs. The chart uses Recreate for this mode because TCP and UDP must reach the same replica. Use [a native Bedrock or cross-play route](bedrock.md) and choose a shared TCP and UDP listener with `bedrock.port` (default 19132). Choose 1024 through 65535, distinct from Java, voice, metrics and probes.

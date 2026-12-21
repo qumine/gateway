@@ -1,3 +1,4 @@
+{{- $javaEnabled := dig "javaEnabled" true .Values.gateway -}}
 {{- /* The public Service targets game ports. Never point it at the admin HTTP listeners. */ -}}
 {{- $ports := dict "metrics-bind-address" 8080 "health-probe-bind-address" 8081 -}}
 {{- $drain := "30s" -}}
@@ -52,7 +53,7 @@
   {{- fail "Metrics and health probes must use different ports" -}}
 {{- end -}}
 {{- range $flag, $port := $ports -}}
-  {{- if or (eq $port (int $.Values.gateway.javaPort)) (and $.Values.bedrock.enabled (eq $port (int $.Values.bedrock.port))) -}}
+  {{- if or (and $javaEnabled (eq $port (int $.Values.gateway.javaPort))) (and $.Values.bedrock.enabled (eq $port (int $.Values.bedrock.port))) -}}
     {{- fail (printf "--%s collides with a public game port (%d)" $flag $port) -}}
   {{- end -}}
 {{- end -}}
@@ -158,9 +159,11 @@ spec:
           containerPort: {{ .Values.voiceChat.port }}
           protocol: UDP
         {{- end }}
+        {{- if $javaEnabled }}
         - name: minecraft
           containerPort: {{ .Values.gateway.javaPort }}
           protocol: TCP
+        {{- end }}
         {{- if .Values.bedrock.enabled }}
         - name: bedrock
           containerPort: {{ .Values.bedrock.port }}
