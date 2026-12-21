@@ -9,6 +9,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
+	coordinationclient "k8s.io/client-go/kubernetes/typed/coordination/v1"
 	"k8s.io/client-go/tools/leaderelection"
 	"k8s.io/client-go/tools/leaderelection/resourcelock"
 )
@@ -18,6 +19,9 @@ import (
 // exit the process: the data plane keeps serving its players and the
 // replica campaigns again.
 type Elector struct {
+	// Leases lets the gateway link only the typed election client.
+	Leases coordinationclient.LeasesGetter
+	// Clientset is used when Leases is nil.
 	Clientset     kubernetes.Interface
 	Namespace     string
 	Name          string
@@ -55,9 +59,13 @@ func (e *Elector) term(ctx context.Context) error {
 		e.Log.Info("became the status writer")
 		e.Lead(lctx)
 	}}
+	leases := e.Leases
+	if leases == nil {
+		leases = e.Clientset.CoordinationV1()
+	}
 	lock := &resourcelock.LeaseLock{
 		LeaseMeta:  metav1.ObjectMeta{Namespace: e.Namespace, Name: e.Name},
-		Client:     e.Clientset.CoordinationV1(),
+		Client:     leases,
 		LockConfig: resourcelock.ResourceLockConfig{Identity: e.Identity},
 	}
 	// Not ReleaseOnCancel: client-go releases inside Run, before it cancels
