@@ -4,9 +4,16 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+## 0.3.1 — 2026-12-21
+
 ### Fixed
 
-- [Route status](docs/status.md) now reflects listener bind failures and recovery on live peer replicas in the same Gateway scope. Finish rolling out the upgrade for full coverage.
+- [Route status](docs/status.md) now reflects listener bind failures and recovery on live peer replicas in the same Gateway scope. A route can recover without a spec change. Unaffected listeners continue serving players.
+
+### Upgrade notes
+
+- Upgrade every Gateway replica before relying on cross-replica listener status. Older replicas still acknowledge route generations but do not report their open ports. Gateway listener conditions continue to describe the elected writer’s sockets.
+- The MinecraftRoute CRD is unchanged from 0.3.0. If upgrading from 0.2.0 or earlier, follow the [CRD upgrade instructions](docs/upgrades.md) first.
 
 ## 0.3.0 — 2026-12-21
 
