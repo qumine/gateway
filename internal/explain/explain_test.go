@@ -26,6 +26,7 @@ func TestExplain(t *testing.T) {
 		GatewayClassName: "mc", Listeners: []gwapiv1.Listener{
 			{Name: "java", Port: 25565, Protocol: api.ListenerProtocol},
 			{Name: "reserved", Port: 25565, Protocol: api.ListenerProtocol, Hostname: new(gwapiv1.Hostname("reserved.example.org"))},
+			{Name: "voice", Port: 24454, Protocol: api.ListenerProtocolVoice},
 			{Name: "bedrock", Port: 19132, Protocol: api.ListenerProtocolBedrock},
 		}}}
 	ref := gwapiv1.ParentReference{Name: "edge", SectionName: new(gwapiv1.SectionName("java"))}
@@ -55,7 +56,17 @@ func TestExplain(t *testing.T) {
 	unknown.Status.Parents[0].Conditions[0].Status = metav1.ConditionUnknown
 	ready.Spec.Unavailable.BedrockWakePolicy = "OnJoin"
 	ready.Spec.Unavailable.BedrockJoinWaitTimeout = &metav1.Duration{Duration: 8 * time.Second}
-	reader := fake.NewClientBuilder().WithScheme(gateway.NewScheme()).WithObjects(class, gw, r, ready, unknown, svc, ep).Build()
+	ready.Spec.VoiceChatPort = 24455
+	ready.Spec.ParentRefs = append(ready.Spec.ParentRefs, gwapiv1.ParentReference{Name: "edge", SectionName: new(gwapiv1.SectionName("voice"))})
+	svc.Spec.Ports = append(svc.Spec.Ports, corev1.ServicePort{Name: "control", Port: 24455}, corev1.ServicePort{Name: "media", Port: 24455, Protocol: corev1.ProtocolUDP})
+	bridge := ep.DeepCopy()
+	bridge.Name = "bridge"
+	bridge.Ports = []discoveryv1.EndpointPort{
+		{Name: new("control"), Port: new(int32(24455))},
+		{Name: new("media"), Port: new(int32(24456)), Protocol: new(corev1.ProtocolUDP)},
+	}
+	bridge.Endpoints[0].Addresses[0] = "127.0.0.2"
+	reader := fake.NewClientBuilder().WithScheme(gateway.NewScheme()).WithObjects(class, gw, r, ready, unknown, svc, ep, bridge).Build()
 	for _, tc := range []struct {
 		args string
 		want []string
@@ -64,6 +75,9 @@ func TestExplain(t *testing.T) {
 		{"ready.example.org", []string{"games/ready generation 2 matches ready.example.org", "Eligible for forwarding", "Programmed=False observedGeneration=2 acknowledged=true"}},
 		{"unknown.example.org", []string{"Programmed=Unknown observedGeneration=2 acknowledged=false"}},
 		{"unknown.example.org --output json", []string{`"programmed":"Unknown","observedGeneration":2,"acknowledged":false`}},
+		{"ready.example.org --protocol voice", []string{"listener voice", "game:24455", "ready TCP/UDP pairs=1", "sharing a ready Java address=0", "Unavailable for voice subscriptions", "audio delivery are unknown", "Voice never wakes or holds"}},
+		{"play.example.org --protocol voice", []string{"listener voice", "No matching route"}},
+		{"ready.example.org --protocol voice --output json", []string{`"result":"unavailable"`, `"readyEndpoints":0`, `"readyBridgePairs":1`, `"javaReadyEndpoints":1`, `"wakeOnJoin":false`, "audio delivery are unknown"}},
 		{"reserved.example.org", []string{"listener reserved", "No matching route"}},
 		{"play.example.org --gateway games/other", []string{"No serving listener"}},
 		{"play.example.org --port 19132", []string{"Protocol mismatch"}},

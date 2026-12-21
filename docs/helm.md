@@ -79,7 +79,7 @@ Scrape each Pod on the named `metrics` port. Use [Prometheus or VictoriaMetrics 
 
 ## Shared voice
 
-Set `voiceChat.enabled=true` to open the optional `voice` listener and Service port `voiceChat.port` (UDP 24454). Use an address that preserves the client's source tuple across replicas. Backends require the private agent bridge and an upgraded route CRD. See [installation, limits and rollback](voice.md).
+Set `voiceChat.enabled=true` to open the optional `voice` listener and Service port `voiceChat.port` (UDP 24454). Use an address that preserves the client's source tuple across replicas. Backends require the private agent bridge and an upgraded route CRD. Check attachment with [`qumine-gateway explain HOST --protocol voice --port PORT`](reference.md) using the configured listener port. See [installation, limits and rollback](voice.md).
 
 ## Separate Java and Bedrock releases
 
