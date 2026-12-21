@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -77,6 +78,81 @@ func TestHoldTransfersOnceTheBackendIsReady(t *testing.T) {
 	})
 }
 
+func TestHoldsShareReadinessChecks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const host = "play.example.com"
+		r := &fakeRouter{b: map[string]*routing.Binding{host: holding("srv", 2*time.Second)}}
+		var dials atomic.Int32
+		j := NewJava(r, JavaOptions{Hooks: &fakeHooks{}, Log: slog.New(slog.DiscardHandler), DialTimeout: time.Minute,
+			Dial: func(ctx context.Context, address string) (net.Conn, error) {
+				if dials.Add(1) == 1 {
+					return nil, errors.New("connection refused")
+				}
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-time.After(11 * time.Second):
+					return new(mctest.Backend).Dial(ctx, address)
+				}
+			}})
+		first := joinHeld(connect(t.Context(), t, j), host, 25565, 777)
+		synctest.Sleep(holdPoll / 2)
+		r.set(host, holding("srv", time.Minute))
+		var others [16]<-chan heldResult
+		for i := range others {
+			others[i] = joinHeld(connect(t.Context(), t, j), host, 25565, 777)
+		}
+		synctest.Wait()
+		ready := holding("srv", time.Minute)
+		ready.Backend.Endpoints = []netip.AddrPort{endpoint}
+		r.set(host, ready)
+		// The later cohort polls after the refusal but before the retry.
+		synctest.Sleep(holdPoll)
+		if n := dials.Load(); n != 1 {
+			t.Errorf("dials before retry = %d, want 1", n)
+		}
+		if got := <-first; got.err != nil || got.res.Host != "" || got.res.Held != 2*time.Second {
+			t.Fatalf("first hold = %+v, want timeout at 2s", got)
+		}
+		for _, done := range others {
+			if got := <-done; got.err != nil || got.res.Host != host || got.res.KeepAlives != 1 {
+				t.Fatalf("later hold = %+v, want keep-alive and transfer", got)
+			}
+		}
+		if n := dials.Load(); n != 2 {
+			t.Errorf("dials = %d, want one refusal and one shared retry", n)
+		}
+	})
+}
+
+func TestHoldProbeScope(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		opts := JavaOptions{Dial: new(mctest.Backend).Dial}
+		j := NewJava(nil, opts)
+		check := func(replica *Java, b *routing.Binding) *holdProbe {
+			p := replica.probe(t.Context(), b)
+			<-p.done
+			replica.probes.leave(p)
+			return p
+		}
+		first := check(j, binding("srv", true))
+		if check(j, binding("srv", true)) != first {
+			t.Error("identical route rebuild repeated the probe")
+		}
+		if check(j, binding("other", true)) == first {
+			t.Error("another route reused the probe")
+		}
+		if check(NewJava(nil, opts), binding("srv", true)) == first {
+			t.Error("another replica reused the probe")
+		}
+		changed := binding("srv", true)
+		changed.Backend.Endpoints = append(changed.Backend.Endpoints, netip.MustParseAddrPort("10.0.0.9:25565"))
+		if check(j, changed) == first {
+			t.Error("changed endpoint set reused the probe")
+		}
+	})
+}
+
 // TestHoldWhileProbing checks that a slow test dial to the backend neither
 // stops the keep-alives nor outlasts the hold timeout.
 func TestHoldWhileProbing(t *testing.T) {
@@ -92,6 +168,7 @@ func TestHoldWhileProbing(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				r := &fakeRouter{b: map[string]*routing.Binding{"play.example.com": holding("srv", c.holdTimeout)}}
 				r.b["play.example.com"].Drain = true
+				canceled := make(chan struct{})
 				j := NewJava(r, JavaOptions{Hooks: &fakeHooks{}, DialTimeout: time.Minute, Log: slog.New(slog.DiscardHandler),
 					Dial: func(ctx context.Context, _ string) (net.Conn, error) {
 						select {
@@ -100,6 +177,7 @@ func TestHoldWhileProbing(t *testing.T) {
 							_ = peer.Close()
 							return conn, nil
 						case <-ctx.Done():
+							close(canceled)
 							return nil, ctx.Err()
 						}
 					}})
@@ -110,6 +188,14 @@ func TestHoldWhileProbing(t *testing.T) {
 				r.set("play.example.com", ready)
 
 				got := <-done
+				if !c.transfer {
+					synctest.Wait()
+					select {
+					case <-canceled:
+					default:
+						t.Error("probe still running after the last hold timed out")
+					}
+				}
 				switch {
 				case got.err != nil:
 					t.Fatal(got.err)

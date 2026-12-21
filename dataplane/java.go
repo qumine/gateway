@@ -75,6 +75,7 @@ type Java struct {
 	router Router
 	opts   JavaOptions
 	held   atomic.Int64
+	probes holdProbes
 }
 
 // NewJava applies timeout defaults. The caller supplies session hooks and the logger.
