@@ -11,9 +11,9 @@ Read the [quickstart](docs/quickstart.md) and the nearest tests. Check `git stat
 | Change | Start here | Important neighboring code |
 |---|---|---|
 | Listener or hostname selection | `routing/` | `api/gateway/v1alpha1/`, `status/` |
-| Java login, hold or transfer | `dataplane/`, `minecraft/` | `mctest/`, [hold notes](docs/hold.md) |
+| Java login, hold or transfer | `dataplane/`, `minecraft/` | `mctest/`, [hold notes](docs/maintainers/hold.md) |
 | Bedrock signaling or UDP sessions | `dataplane/bedrock.go`, `nethernet/` | `activity/`, `proxyproto/` |
-| Simple Voice Chat | `dataplane/voice.go`, [voice guide](docs/voice.md) | `routing/voice_test.go`, `hack/voice/` |
+| Simple Voice Chat | `dataplane/voice.go`, [voice notes](docs/maintainers/voice.md) | `routing/voice_test.go`, `hack/voice/` |
 | Join counters or route acknowledgement | `activity/`, `replica/`, `status/` | `gateway.go`, `gateway_test.go` |
 | Pod flags and permissions | `cmd/gateway/`, `rbac.go` | `config/`, `charts/gateway/` |
 
@@ -45,7 +45,7 @@ go test ./dataplane ./minecraft ./nethernet ./proxyproto
 go test ./dataplane -run TestHoldTransfersOnceTheBackendIsReady -count=1
 ```
 
-Use `mctest` for protocol fixtures. Keep forwarding independent of the hold profiles. For a new Java version, run `hack/hold-packets.sh --latest` and verify the [hold exchange](docs/hold.md#checking-a-new-minecraft-release) against the release codecs. Omit `--latest` to compare every available report. These checks download Mojang artifacts and require Docker, curl and Python 3.9+.
+Use `mctest` for protocol fixtures. Keep forwarding independent of the hold profiles. For a new Java version, run `hack/hold-packets.sh --latest` and verify the [hold exchange](docs/maintainers/hold.md#checking-a-new-minecraft-release) against the release codecs. Omit `--latest` to compare every available report. These checks download Mojang artifacts and require Docker, curl and Python 3.9+.
 
 CI runs the full suite. To reproduce it locally use Go 1.27.5 or later, Make, Helm 3.8+, kubectl and [golangci-lint v2.16.0](https://github.com/golangci/golangci-lint/releases/tag/v2.16.0).
 

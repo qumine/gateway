@@ -4,7 +4,7 @@
 # sessionAffinity: ClientIP keeps a client on one replica per Service port
 # only: kube-proxy tracks the TCP and UDP ports apart, so a Bedrock join's
 # signaling (TCP) and media (UDP) can still reach different replicas. Run
-# Bedrock on a single replica with Recreate (docs/reference.md, "Running it").
+# Bedrock on a single replica with Recreate (docs/manifests.md, "Bedrock").
 apiVersion: v1
 kind: Service
 metadata:

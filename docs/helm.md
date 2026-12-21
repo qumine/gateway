@@ -1,21 +1,21 @@
 # Helm installation
 
-Route Minecraft connections to existing Kubernetes Services. The operator and the QuMine server image are optional. Pair with QuMine Operator for automatic route creation, activity reporting and wake-on-join.
+Route Minecraft connections to existing Kubernetes Services. The operator and the QuMine server image are optional. Gateway reports activity when requested. QuMine Operator can manage routes and use wake requests to start a world.
 
 ## Install
 
-This chart requires Kubernetes 1.35 or later. We test it on 1.35, 1.36 and 1.37.
+Use Kubernetes 1.35+, Helm 3.8+ and kubectl. The default Service can create a public, billable LoadBalancer. The chart sets `gateway.allowedNamespaces.from=All` on every listener. Gateway API defaults to `Same` when that policy is omitted. Use `ClusterIP` for internal access and a namespace selector on shared clusters.
 
-The [quickstart](quickstart.md) installs the upstream Gateway API definitions and runs an internal listener. The chart adds MinecraftRoute, a GatewayClass, a Gateway named `minecraft`, the gateway Pods and a Service. The chart uses its `appVersion` as the `ghcr.io/qumine/gateway` image tag.
+Follow the [quickstart](quickstart.md) to check the upstream GatewayClass and Gateway CRDs and install an internal Service. Helm installs the MinecraftRoute CRD, creates the GatewayClass and the Gateway named `minecraft`, and deploys the gateway Pods and Service. For a separate image pull, see [the latest stable release](#choosing-a-release).
 
 ## Public access
 
 By default all namespaces can attach routes. On a shared cluster, have the cluster administrator label the namespaces allowed to publish routes. Reserve permission to change that label for administrators. The selector applies to Java, Bedrock and voice.
 
-This example publishes the internal quickstart on a load balancer and allows the `games` namespace. Download the [shared values file](../config/samples/shared-values.yaml) as `shared-values.yaml` before running the commands. For an existing release, merge the selector into your current values file so you retain your other settings.
+This example publishes the internal quickstart on a load balancer and allows the `games` namespace. Download the [shared values file](../config/samples/shared-values.yaml) as `shared-values.yaml` before running the commands. For an internal installation, use the same file with `--set service.type=ClusterIP` and skip DNS. Check existing namespace labels before adding one. For an existing release, merge the selector into your current values file so you retain your other settings.
 
 ```sh
-kubectl label namespace games qumine.io/minecraft=true --overwrite
+kubectl label namespace games qumine.io/minecraft=true
 helm upgrade --install edge \
   oci://ghcr.io/qumine/charts/qumine-gateway \
   -n qumine-system --create-namespace \
@@ -69,20 +69,22 @@ Replace the example IP with the actual reachable UDP address. For HTTPS, mount a
 
 `OnJoin` wakes on a join attempt, `OnDiscovery` also wakes on a list refresh, and `Disabled` suppresses both. Wake still requires the route to set `unavailable.wakeOnJoin`. A sleeping player may need to join again after startup.
 
-Before an upgrade, update the CRD using the command below. Helm retains the CRD on uninstall. Leave the shared Gateway API CRDs in place.
-
-```sh
-helm show crds oci://ghcr.io/qumine/charts/qumine-gateway |
-  kubectl apply --server-side -f -
-```
+Before an upgrade, [review and update the MinecraftRoute CRD](upgrades.md) separately. Helm retains the CRD on uninstall. Leave the shared Gateway API CRDs in place.
 
 ## Choosing a release
 
-Helm selects the newest stable chart when you omit `--version`. The chart names the image built for that release, so a Pod restart keeps the same version. To repeat an installation, add `--version "$CHART_VERSION"` with the exact chart version. Review the changelog before upgrading an existing installation.
+For the [latest stable release](https://github.com/qumine/gateway/releases/latest), use the OCI chart address without `--version`. Helm selects the highest stable semantic version. Only container images have a `latest` tag.
 
-Every push to `main` builds the development image `ghcr.io/qumine/gateway:main` for Linux amd64 and arm64. To try it, set `--set image.tag=main --set image.pullPolicy=Always`. Check `/gateway --version` for the source commit.
+```sh
+helm show chart oci://ghcr.io/qumine/charts/qumine-gateway
+docker pull ghcr.io/qumine/gateway:latest
+```
 
-For a disposable test of the newest stable release, you can set `--set image.tag=latest --set image.pullPolicy=Always`. Kubernetes checks this tag at container startup. A change in the registry alone does not restart existing Pods.
+These commands inspect the chart and pull the image independently. Helm installs the versioned image matching the chart's `appVersion` by default. For repeatable deployments, keep that pairing and pin the reviewed chart version during [upgrades](upgrades.md).
+
+To follow the newest stable image at container startup, add `--set image.tag=latest --set image.pullPolicy=Always` to the Helm command. A registry change does not restart running Pods. Check chart and CRD compatibility before restarting with a moving tag.
+
+The separate `ghcr.io/qumine/gateway:main` image tracks development builds. Check `/gateway --version` for the source commit.
 
 The image runs `/gateway` as `65532:65532` on Chainguard Static. The chart uses a read-only root filesystem and drops all Linux capabilities. Use absolute paths for custom mounts. The image has no shell or time zone database.
 
@@ -92,4 +94,4 @@ The chart uses the cluster CA mounted with the Pod's service account. If you sup
 
 The quickstart uses the OCI chart and image from the same release. Public packages need no login. For private packages, [sign Helm in to ghcr.io](https://helm.sh/docs/topics/registries/) and ensure your cluster can pull the image separately. A Helm login applies to your workstation only.
 
-To use an existing pull Secret in the release namespace, add `--set 'imagePullSecrets[0].name=ghcr-pull'` to the install command. For custom images, set `image.repository` and `image.tag`. See [all values](../charts/gateway/values.yaml).
+To use an existing pull Secret in the release namespace, add `--set 'imagePullSecrets[0].name=ghcr-pull'` to the install command. For custom images, set `image.repository` and `image.tag`. See the [Helm values reference](https://gateway.qumine.io/docs/values/) or [download the defaults](https://gateway.qumine.io/downloads/values.yaml).

@@ -1,12 +1,14 @@
 # Routing Bedrock by hostname
 
+Start with a NetherNet-capable Bedrock client (26.60+), a compatible backend and a load balancer that delivers both protocols to **one replica**. Replace the example domains and Service names with yours. Apply only the route for your backend.
+
 QuMine Gateway uses [NetherNet](https://mojang.github.io/bedrock-protocol-docs/guides/nether-net-onboarding-guide/). Point the DNS names at the Gateway. Expose **TCP and UDP 19132** on the same address and [enable the listener](helm.md#bedrock-and-upgrades). Legacy RakNet discovery has no hostname and cannot select a world this way.
 
 The server list uses `GET /v1/join`. The player then joins with `POST /v1/join/{networkId}`. Both requests select a route by HTTP Host. With HTTPS enabled, TLS SNI must agree. The gateway substitutes its reachable UDP address in the SDP answer and binds the first matching STUN check to the selected backend. The backend handles authentication. The relay preserves the DTLS fingerprints and forwards encrypted gameplay.
 
 ## Native Bedrock
 
-Give the backend Service separate names for TCP and UDP on 19132. Both ports must reach the same world. Set the two route ports equal to identify a Bedrock-only backend. An unscoped parent cannot send Java traffic to this route.
+Follow [Server’s native Bedrock guide](https://server.qumine.io/docs/bedrock/). Give the backend Service separate names for TCP and UDP on 19132. Both ports must reach the same world. Set the two route ports equal to identify a Bedrock-only backend. An unscoped parent cannot send Java traffic to this route.
 
 ```yaml
 apiVersion: gateway.qumine.io/v1alpha1
@@ -24,20 +26,20 @@ spec:
 
 ## Java cross-play
 
-Use a Service for one Pod with Java on TCP 25565 and Geyser Standalone on TCP and UDP 19132. Geyser connects to Java on loopback. Keep Floodgate keys private to one world. A Vanilla backend uses Java account authentication.
+Follow [Bedrock players on Java](https://server.qumine.io/docs/helm/#bedrock-players-on-java). Use a Service for one Pod with Java on TCP 25565 and Geyser Standalone on TCP and UDP 19132. Geyser connects to Java on loopback. If you already use the [public Java route](routing.md), merge the Bedrock parent and port into it, preserving any voice or wake settings. Keep Floodgate keys private to one world. A Vanilla backend uses Java account authentication.
 
 ```yaml
 apiVersion: gateway.qumine.io/v1alpha1
 kind: MinecraftRoute
 metadata:
-  name: maple
+  name: survival-public
   namespace: games
 spec:
   parentRefs:
     - {namespace: qumine-system, name: minecraft, sectionName: java}
     - {namespace: qumine-system, name: minecraft, sectionName: bedrock}
-  hostnames: [maple.example.org]
-  backendRef: {name: maple-server, port: 25565}
+  hostnames: [survival.example.org]
+  backendRef: {name: survival-server, port: 25565}
   bedrockPort: 19132
 ```
 
@@ -51,4 +53,12 @@ The chart uses one Bedrock replica and Recreate. A restart interrupts active Bed
 
 ## Public acceptance
 
-Use two signed-in clients behind the same NAT. Check two hostnames on the same external port, one native and one cross-play. Verify list entries, concurrent joins, movement in distinct worlds, reconnects, per-world access and a rejected unknown hostname. Check a third Java connection on the cross-play hostname. Repeat after sleep and during drain. Test certificate renewal and inspect the offered UDP address from outside the cluster. A successful list ping alone cannot verify gameplay.
+Save the chosen route as `bedrock.yaml` and apply it after configuring the listener.
+
+```sh
+kubectl apply -f bedrock.yaml
+kubectl -n games describe -f bedrock.yaml
+kubectl -n qumine-system describe gateway minecraft
+```
+
+Check the Bedrock listener and route conditions, then use the hostname from outside the cluster. Verify the list entry, join, move around and reconnect. For cross-play, join the same world from Java too. If the list works but movement fails, [check the UDP path](troubleshooting.md#bedrock-lists-the-world-but-cannot-join).

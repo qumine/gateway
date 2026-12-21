@@ -2,17 +2,28 @@
 
 Join a Minecraft Java server through Gateway at **`localhost:25566`**. You can test the route without a public IP or DNS record.
 
-You’ll need Kubernetes 1.35+, Helm 3.8+, kubectl and a running Java server with a Kubernetes Service.
+## What you need
+
+- Kubernetes 1.35+, Helm 3.8+, kubectl, a matching Java Edition client and permission to install cluster-wide RBAC and custom resources. Check `kubectl config current-context` before changing the cluster.
+- A running Java backend with a ready Service endpoint. If you need one, follow the [QuMine Server quickstart](https://server.qumine.io/docs/) with release `survival` in `games`. Keep that Service internal.
+- These examples use Server release `games/survival`, Service `survival-server`, Gateway release `qumine-system/edge`, Service `edge-gateway` and Gateway `minecraft`. Substitute your names. Use a fresh release and an unused route name.
+
+**Exposure defaults matter.** The chart requests a potentially public, billable `LoadBalancer` and sets allowed namespaces to `All`. Gateway API itself defaults to `Same`. This test overrides the Service to `ClusterIP` and keeps cross-namespace attachment so `games` can reach `qumine-system`. On a shared cluster, [restrict namespaces](helm.md#public-access) from the first install.
+
+## How QuMine fits together
+
+[QuMine Server](https://server.qumine.io/docs/) runs a world independently. Its optional [mirror](https://server.qumine.io/docs/mirror/) caches game downloads across worlds. Gateway routes players to existing Services, including servers from other images. The optional Operator manages routes and can start sleeping worlds in response to wake requests. Manual routes work without it. [Shared voice](voice.md) needs a compatible Server bridge.
 
 ## 1. Install the gateway
 
-Check your backend Service. This example uses `survival-server` in the `games` namespace.
+Check the backend Service and look for a ready address in its EndpointSlices.
 
 ```sh
 kubectl -n games get svc survival-server
+kubectl -n games get endpointslices -l kubernetes.io/service-name=survival-server -o yaml
 ```
 
-Look for `25565/TCP` under **PORT(S)**. Your cluster also needs the Gateway API v1 definitions for `GatewayClass` and `Gateway`.
+Look for `25565/TCP` under **PORT(S)**. Your cluster needs the upstream Gateway API CRDs serving v1 for `GatewayClass` and `Gateway`. Helm installs the MinecraftRoute CRD and creates the actual GatewayClass and Gateway by default. If an administrator already manages a compatible `qumine-minecraft` class, add `--set gateway.createClass=false`.
 
 <details>
 <summary>How to install the Gateway API definitions if missing</summary>
@@ -35,7 +46,7 @@ kubectl apply --server-side \
 
 </details>
 
-Install the latest stable chart and its matching image from [GitHub Container Registry](helm.md#registry-access). The `ClusterIP` setting keeps this test internal. The default is a public `LoadBalancer`.
+Install the latest stable chart and its matching image from [GitHub Container Registry](helm.md#registry-access). For a separate image pull, use [`ghcr.io/qumine/gateway:latest`](helm.md#choosing-a-release).
 
 ```sh
 helm install edge \
@@ -90,6 +101,38 @@ Use `localhost` exactly. Entering `127.0.0.1` will not match this route. Press C
 - **Running server.** Gateway routes by hostname for any client that uses the Java 1.7+ handshake format, including unknown protocol numbers. The backend must understand the client version. Gateway forwards the original bytes without translating them.
 - **Sleeping server.** With wake-on-join and holding enabled, [supported clients](hold.md#who-is-held) can wait through startup and reconnect automatically. Other compatible clients can still wake the server and get a message to rejoin. Checking the Java server list never wakes it.
 
+## Clean up
+
+Keep the installation for the next guides or press Ctrl+C to stop the port forward. **Deleting a route interrupts new joins. Uninstalling Gateway disconnects players and removes its Service, Gateway and any chart-owned GatewayClass.** Check for other users before proceeding.
+
+Remove only the routes you created. To delete the local example, run this command.
+
+```sh
+kubectl -n games delete minecraftroute survival
+```
+
+Only if you created **both** [public examples](routing.md) and no longer need them, remove those too.
+
+```sh
+kubectl -n games delete minecraftroute survival-public build-public
+```
+
+Inspect other routes and Gateways. Skip uninstallation if the release or its class is shared. A separately managed class stays in place.
+
+```sh
+kubectl get minecraftroutes,gateways.gateway.networking.k8s.io -A
+```
+
+For an unshared test release only, run the following command.
+
+```sh
+helm uninstall edge -n qumine-system
+```
+
+If you published the example, remove its DNS records and check with your provider that the load balancer and any billable addresses were released. Remove the optional namespace label with `kubectl label namespace games qumine.io/minecraft-` **only** if you added it and nobody else relies on it.
+
+Keep both namespaces, the backend, world storage and shared CRDs. Helm retains the MinecraftRoute CRD. Deleting it would erase routes cluster-wide. Manage the Server release separately.
+
 ## Next steps
 
 - [Route two worlds by hostname](routing.md) on the same IP and port.
@@ -98,6 +141,6 @@ Use `localhost` exactly. Entering `127.0.0.1` will not match this route. Press C
 - [Keep Java players connected during startup](hold.md) with a controller such as QuMine Operator.
 - [Monitor Gateway](monitoring.md) with Prometheus or VictoriaMetrics and inspect structured logs.
 - [Verify release signatures](releases.md#verify-a-release) for the image, chart and Kubernetes manifests.
-- [Check routing rules](reference.md#routing) for wildcard hostnames, conflicts and backend selection.
+- [Check routing rules](routes.md) for wildcard hostnames, conflicts and backend selection.
 
-[Full reference](reference.md) · [Chart values](../charts/gateway/values.yaml) · [Changelog](../CHANGELOG.md) · [Security](../SECURITY.md)
+[Full reference](reference.md) · [Helm values](https://gateway.qumine.io/docs/values/) · [Changelog](../CHANGELOG.md) · [Security](../SECURITY.md)

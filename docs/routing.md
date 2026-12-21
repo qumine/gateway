@@ -73,4 +73,4 @@ kubectl -n games describe minecraftroute survival-public build-public
 
 On the `minecraft` parent, look for `Accepted`, `ResolvedRefs` and `Programmed` with status `True`. Then join both addresses using **Multiplayer → Direct Connection** in a Java client compatible with the destination world. Confirm the two addresses reach different worlds. Entering just the IP loses the hostname Gateway needs.
 
-For aliases, add another name to the same route's `hostnames`. An exact hostname wins over a wildcard. For overlapping claims, see the [routing rules](reference.md#routing) and [connection checks](troubleshooting.md).
+For aliases, add another name to the same route's `hostnames`. An exact hostname wins over a wildcard. For overlapping claims, see the [routing rules](routes.md) and [connection checks](troubleshooting.md).
