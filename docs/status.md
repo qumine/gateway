@@ -18,6 +18,21 @@ kubectl -n games get minecraftroute survival -o yaml
 
 GatewayClass reports `Accepted`. Gateway reports `Accepted` and `Programmed`. Each listener also reports `Conflicted`, `ResolvedRefs`, supported kinds and attached route count. The count includes conflicted routes. The status writer checks its own listener sockets when deciding whether a route is served.
 
+## Backend availability
+
+Run `kubectl -n games get mcroute` for a quick check. The Java, Bedrock and Voice columns show the first matching reason across parents for each protocol. A blank cell means no matching condition was reported. For multiple parents, inspect `-o yaml` and check the parent and generation.
+
+A parent reports `JavaBackendAvailable`, `BedrockBackendAvailable` or `VoiceBackendAvailable` for each protocol where a hostname reaches the route. The elected writer uses its local routing snapshot. EndpointSlice changes can update these conditions without a new route generation.
+
+| Reason | Meaning |
+| --- | --- |
+| `Ready` (True) | The message counts ready endpoints. Java needs TCP. Bedrock and voice each need paired TCP and UDP targets. |
+| `Drained` (False) | The writer has applied drain locally. This takes precedence over endpoint and reference checks. |
+| `Unresolved` (False) | The Service or required port cannot be resolved for this protocol. |
+| `NoReadyEndpoints` (False) | The Service ports resolve but no ready endpoint supplies the required targets. |
+
+These conditions are advisory. For example, Java can be ready while Bedrock lacks a UDP target. Readiness does not probe the server, check listener sockets or confirm voice registration. **Only `Programmed` acknowledges drain across replicas.**
+
 ## Draining a route
 
 Set `spec.drain: true` through the route owner. Wait for **every relevant parent** to report `Programmed` at the generation that set drain. Either True or False at that generation acknowledges the change across live replicas of that scope. An earlier True can remain visible during rollout. A missing Gateway or unattached route may never acknowledge. Bound the wait and investigate stale replicas before stopping the backend.

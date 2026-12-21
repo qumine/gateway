@@ -21,6 +21,9 @@ func TestVoiceUsesOnlyTheSelectedListener(t *testing.T) {
 	}
 	in.Routes[0].Spec.ParentRefs = append(in.Routes[0].Spec.ParentRefs, parent("gw", "voice"))
 	s := Build(bedrockOpts, in)
+	if parents := s.Routes[k].Parents; len(parents[0].Backends) != 1 || !parents[0].Backends["JavaBackendAvailable"].Status || len(parents[1].Backends) != 1 || !parents[1].Backends["VoiceBackendAvailable"].Status {
+		t.Fatalf("availability leaked across listeners: %+v", parents)
+	}
 	b := s.Bindings[k]
 	if b == nil || b.Voice == nil || len(b.VoiceListeners) != 1 || b.VoiceListeners[0] != 24454 || len(b.Voice.Media) != 1 || b.Voice.Media[0].Port() != 19133 || b.Bedrock != nil {
 		t.Fatalf("voice binding: %+v", b)

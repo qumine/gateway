@@ -7,6 +7,7 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 - Java players waiting for the same route and endpoints now share readiness checks on each replica, reducing connection attempts during startup.
 - Linux images now use Chainguard Static and its CA bundle. They still run as `65532:65532`. Custom deployments should use absolute paths for mounted files because the working directory is now `/`. If your kubeconfig relies on system trust, check that the new bundle trusts your API server or specify the cluster CA explicitly.
 - Browse guides, operations, reference and project pages separately. [Helm values](https://gateway.qumine.io/docs/values/) now include types, examples and limits. The [voice guide](docs/voice.md) preserves the local quickstart route.
+- MinecraftRoute parents report [backend availability](docs/status.md#backend-availability) independently for Java, Bedrock and voice. Update the CRD for the new kubectl columns. Continue to wait for `Programmed` when draining.
 - Stable releases include grouped notes and a short Discord announcement.
 
 ## 0.1.0 — 2026-12-20

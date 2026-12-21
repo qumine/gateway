@@ -128,6 +128,12 @@ func Build(opts Options, in Input) *Snapshot {
 		s.Routes[key] = res
 		if b != nil {
 			s.Bindings[key] = b
+			for i := range res.Parents {
+				p := &res.Parents[i]
+				if len(p.Ports) > 0 {
+					p.Backends = backendConditions(p.Ports, s.Ports, b)
+				}
+			}
 		}
 		if programmedPending(opts, r, res) {
 			s.ProgrammedPending = true
@@ -509,6 +515,34 @@ func (st *gatewayState) covered(ls *listenerState, h string) bool {
 		}
 	}
 	return false
+}
+
+func backendConditions(ports []int32, listeners map[int32]*Port, b *Binding) map[string]Condition {
+	out := make(map[string]Condition)
+	for _, k := range ports {
+		switch listeners[k].Protocol {
+		case gatewayv1alpha1.ListenerProtocol:
+			out[gatewayv1alpha1.RouteConditionJavaBackendAvailable] = availability(b.Backend, b.Drain)
+		case gatewayv1alpha1.ListenerProtocolBedrock:
+			out[gatewayv1alpha1.RouteConditionBedrockBackendAvailable] = availability(b.Bedrock, b.Drain)
+		case gatewayv1alpha1.ListenerProtocolVoice:
+			out[gatewayv1alpha1.RouteConditionVoiceBackendAvailable] = availability(b.Voice, b.Drain)
+		}
+	}
+	return out
+}
+
+func availability(backend *Backend, drain bool) Condition {
+	switch {
+	case drain:
+		return Condition{false, "Drained", "the route is drained locally"}
+	case !backend.Resolved:
+		return Condition{false, "Unresolved", backend.Message}
+	case len(backend.Endpoints) == 0:
+		return Condition{false, "NoReadyEndpoints", "no ready endpoints for this port"}
+	default:
+		return Condition{true, "Ready", fmt.Sprintf("ready endpoints: %d", len(backend.Endpoints))}
+	}
 }
 
 // resolveBackend maps a Service port of the route's backend to the ready

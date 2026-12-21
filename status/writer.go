@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -81,7 +82,7 @@ type Writer struct {
 func sameRouteStatus(a, b *routing.RouteResult) bool {
 	return a != nil && a.Route == b.Route && a.Generation == b.Generation &&
 		a.ResolvedRefs == b.ResolvedRefs && slices.EqualFunc(a.Parents, b.Parents, func(x, y routing.ParentResult) bool {
-		return x.Accepted == y.Accepted && slices.Equal(x.Ports, y.Ports) &&
+		return maps.Equal(x.Backends, y.Backends) && x.Accepted == y.Accepted && slices.Equal(x.Ports, y.Ports) &&
 			slices.Equal(x.Conflicted, y.Conflicted) && routing.SameParent(x.Ref, y.Ref, a.Route.Namespace)
 	})
 }

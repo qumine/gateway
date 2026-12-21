@@ -126,6 +126,13 @@ func (w *Writer) parentEntry(r *gatewayv1alpha1.MinecraftRoute, res *routing.Rou
 	} else {
 		meta.RemoveStatusCondition(&conds, string(gwapiv1.RouteConditionPartiallyInvalid))
 	}
+	for _, typ := range backendConditionTypes {
+		if c, ok := pr.Backends[typ]; ok {
+			set(typ, c.Status, c.Reason, c.Message)
+		} else {
+			meta.RemoveStatusCondition(&conds, typ)
+		}
+	}
 	if ack {
 		served := slices.ContainsFunc(pr.Ports, func(k int32) bool {
 			err, bound := binds[k]
@@ -149,7 +156,13 @@ func (w *Writer) parentEntry(r *gatewayv1alpha1.MinecraftRoute, res *routing.Rou
 	}
 }
 
-var routeConditionOrder = []string{
+var backendConditionTypes = []string{
+	gatewayv1alpha1.RouteConditionJavaBackendAvailable,
+	gatewayv1alpha1.RouteConditionBedrockBackendAvailable,
+	gatewayv1alpha1.RouteConditionVoiceBackendAvailable,
+}
+
+var routeConditionOrder = append([]string{
 	string(gwapiv1.RouteConditionAccepted), string(gwapiv1.RouteConditionResolvedRefs),
 	string(gwapiv1.RouteConditionPartiallyInvalid), gatewayv1alpha1.RouteConditionProgrammed,
-}
+}, backendConditionTypes...)

@@ -202,4 +202,6 @@ type ParentResult struct {
 	// Ports are those on which lookup reaches a listener of this parent for
 	// at least one hostname of the route; none when it is not served.
 	Ports []int32
+	// Backends maps each served protocol's availability condition type to its current value.
+	Backends map[string]Condition
 }
