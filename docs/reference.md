@@ -58,6 +58,8 @@ Compare [release manifests and Helm](manifests.md), then review [upgrade and rol
 
 ## Guarantees and limits
 
+When a route spans multiple Gateways, check [activity reports](status.md#counters) for each Gateway before treating a world as idle.
+
 [Connection limits](connections.md) cover session lifetime, reloads and shutdown. [Replica leases](status.md#replica-readiness) govern new joins and route acknowledgements. They also let peers [report activity during a partial status outage](status.md#counters).
 
 ## Design notes

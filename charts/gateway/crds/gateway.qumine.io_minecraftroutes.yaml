@@ -467,8 +467,8 @@ spec:
                   activity is maintained only while spec.activityReportInterval is set,
                   and may be removed when it is not. Consumers only look at whether a
                   counter changed, timed with their own clock, so a reset is harmless.
-                  The counters cover the route as a whole: with several parents, one
-                  gateway's reports can hide another that stopped reporting.
+                  Use gatewayReports to check each Gateway when the route has more
+                  than one parent Gateway.
                 properties:
                   activeSequence:
                     description: |-
@@ -480,11 +480,47 @@ spec:
                     format: int64
                     minimum: 0
                     type: integer
+                  gatewayReports:
+                    description: |-
+                      gatewayReports records the last report from each reporting Gateway
+                      when parentRefs name multiple distinct Gateways. Sections share one
+                      entry. Check for progress within two intervals on every expected
+                      Gateway before inferring idleness.
+                    items:
+                      description: GatewayReport identifies the last heartbeat for
+                        one parent Gateway.
+                      properties:
+                        name:
+                          maxLength: 253
+                          minLength: 1
+                          type: string
+                        namespace:
+                          maxLength: 63
+                          minLength: 1
+                          type: string
+                        reportSequence:
+                          description: ReportSequence is the route's aggregate sequence
+                            at this Gateway's last report.
+                          format: int64
+                          minimum: 0
+                          type: integer
+                      required:
+                      - name
+                      - namespace
+                      - reportSequence
+                      type: object
+                    maxItems: 8
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - namespace
+                    - name
+                    x-kubernetes-list-type: map
                   reportSequence:
                     description: |-
-                      reportSequence proves the gateway is still reporting: at least one
+                      reportSequence tracks reports across all Gateways. At least one
                       replica increments it every spec.activityReportInterval, whether or
-                      not players are connected. Consumers must not treat missing activity
+                      not players are connected. For multiple Gateways check gatewayReports
+                      for each instead. Consumers must not treat missing activity
                       as idleness unless they saw it change within the last two intervals.
                     format: int64
                     minimum: 0

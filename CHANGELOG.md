@@ -4,6 +4,10 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+### Activity reporting
+
+- MinecraftRoutes with multiple distinct Gateway parents now track [heartbeats per Gateway](docs/status.md#counters) in `status.activity.gatewayReports`. [Upgrade the CRD](docs/upgrades.md) and all reporting deployments before relying on this field. Single-Gateway routes keep their existing counters.
+
 ### Added
 
 - Run `qumine-gateway explain HOST` on Linux, macOS or Windows, including as a [kubectl plugin](docs/releases.md#install-the-diagnostics-cli). Release archives include SHA-256 checksums and signed build provenance.
