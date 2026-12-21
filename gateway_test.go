@@ -14,9 +14,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"k8s.io/client-go/rest"
 
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 
@@ -36,6 +39,7 @@ import (
 	"github.com/qumine/gateway/mctest"
 	"github.com/qumine/gateway/minecraft"
 	"github.com/qumine/gateway/replica"
+	"github.com/qumine/gateway/routing"
 	"github.com/qumine/gateway/status"
 )
 
@@ -589,4 +593,101 @@ func TestGatewayScrape(t *testing.T) {
 	if ls, err := g.listen(); err != nil || len(ls) != 0 {
 		t.Fatalf("disabled metrics listener: %v, %v", ls, err)
 	}
+}
+
+type failingTransport struct {
+	http.RoundTripper
+	*routeOutage
+}
+
+type routeOutage struct {
+	path                          string
+	recovering, failed, recovered atomic.Bool
+}
+
+func (o failingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Method != http.MethodPatch || !strings.HasSuffix(req.URL.Path, o.path) {
+		return o.RoundTripper.RoundTrip(req)
+	}
+	if !o.recovering.Load() {
+		o.failed.Store(true)
+		return nil, errors.New("route status unavailable")
+	}
+	resp, err := o.RoundTripper.RoundTrip(req)
+	if err == nil && resp.StatusCode == http.StatusOK {
+		o.recovered.Store(true)
+	}
+	return resp, err
+}
+
+func TestPartialCounterFailure(t *testing.T) {
+	needEnvtest(t)
+	t.Parallel()
+	fast := func(o *Options) { o.ActivityIntervalOverride = 500 * time.Millisecond }
+	d := startDeployment(t, fast)
+	name := unique("occupied")
+	createBackend(t, name, mctest.NewBackend(t))
+	r := createRoute(t, name, []string{name + ".example.com"}, withParents(parentRef(d.gateway.Name, listener)),
+		func(r *gatewayv1alpha1.MinecraftRoute) {
+			r.Spec.ActivityReportInterval = &metav1.Duration{Duration: 30 * time.Second}
+		})
+	r = waitProgrammed(t, r)
+
+	// Only the second replica has a counted session. Inject it at the
+	// protocol hook so both processes can share one loopback listener port.
+	o := testOptions(d.gateway, unique("peer"), "0")
+	fast(&o)
+	outage := &routeOutage{path: "/minecraftroutes/" + name + "/status"}
+	config := rest.CopyConfig(cfg)
+	config.Wrap(func(rt http.RoundTripper) http.RoundTripper {
+		return failingTransport{rt, outage}
+	})
+	g, err := New(config, o, testLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, cancel := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- g.Run(run) }()
+	defer func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
+	release := g.counters.SessionCounted(routing.RouteRef{NamespacedName: client.ObjectKeyFromObject(r), UID: r.UID})
+	defer release()
+	eventually(t, "healthy peer reports despite failed writes", func() error {
+		a := getRoute(t, r).Status.Activity
+		if !outage.failed.Load() || a == nil || a.ReportSequence < 2 || a.ActiveSequence < 2 {
+			return fmt.Errorf("failure %t, activity %+v", outage.failed.Load(), a)
+		}
+		return nil
+	})
+	outage.recovering.Store(true)
+	eventually(t, "occupied replica resumes writing", func() error {
+		var l coordinationv1.Lease
+		if err := k8s.Get(ctx, types.NamespacedName{Namespace: systemNS, Name: replica.LeaseName(o.Identity)}, &l); err != nil {
+			return err
+		}
+		if l.Annotations[replica.AnnotationActivity] != "" {
+			return errors.New("still advertising failed activity")
+		}
+		if !outage.recovered.Load() {
+			return errors.New("no successful patch")
+		}
+		return nil
+	})
+	release()
+	idle := getRoute(t, r).Status.Activity
+	eventually(t, "reports resume without activity", func() error {
+		a := getRoute(t, r).Status.Activity
+		if a.ActiveSequence != idle.ActiveSequence {
+			idle = a
+		}
+		if a.ReportSequence < idle.ReportSequence+4 {
+			return fmt.Errorf("activity %+v since %+v", a, idle)
+		}
+		return nil
+	})
 }

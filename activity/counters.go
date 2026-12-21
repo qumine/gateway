@@ -14,6 +14,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/wait"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	gatewayv1alpha1 "github.com/qumine/gateway/api/gateway/v1alpha1"
@@ -45,6 +46,7 @@ type Counters struct {
 	mu     sync.Mutex
 	routes map[types.UID]*routeCounter
 	kick   chan struct{}
+	peers  map[string]peerActivity
 	// closed is set when Start's context ends; nothing starts timers
 	// afterwards.
 	closed bool
@@ -96,6 +98,9 @@ type Options struct {
 	Client    client.Client
 	Cache     client.Reader
 	APIReader client.Reader
+	// LeaseName excludes our own Lease from the scope-filtered cache.
+	LeaseName     string
+	LeaseDuration time.Duration
 	// IntervalOverride replaces every activityReportInterval (tests).
 	IntervalOverride time.Duration
 	// WriteFailures counts failed writes, including retries; nil counts none.
@@ -279,7 +284,15 @@ func (c *Counters) tick(ctx context.Context, rc *routeCounter) {
 		// Another replica reported in this interval.
 		rc.reportBaseline = r.Status.Activity.ReportSequence
 	default:
-		rc.report++
+		peerActive, overflow := c.peerActivity(rc.ref.UID)
+		// An overflow cannot identify individual routes. Withhold idle
+		// reports until we can distinguish them again.
+		if !overflow || peerActive || rc.active > 0 {
+			rc.report++
+			if peerActive && rc.active == 0 {
+				rc.activeInc++
+			}
+		}
 	}
 	if rc.active > 0 {
 		rc.activeInc++
@@ -301,6 +314,11 @@ func (c *Counters) cachedRoute(ctx context.Context, ref routing.RouteRef) *gatew
 // and, with a context of its own, writes what is owed: each wake when its
 // interval ends, and everything else at once.
 func (c *Counters) Start(ctx context.Context) error {
+	// Starting the Lease informer can block. Keep wake and activity writes
+	// independent of its initial sync and join the reader before final flush.
+	if c.opts.LeaseName != "" {
+		c.writes.Go(func() { wait.UntilWithContext(ctx, c.refreshPeers, time.Second) })
+	}
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
 	for {

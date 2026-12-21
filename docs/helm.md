@@ -30,7 +30,7 @@ Use the **EXTERNAL-IP** address for DNS. To serve another Gateway, choose anothe
 
 ## Rolling updates
 
-Readiness fails on the first unsuccessful five-second probe. Liveness is independent. Measure how quickly your load balancer stops sending new connections to a terminating Pod. Set `preStopSeconds` to cover that delay (default 5). Test new joins and held transfers during a rolling update with two Java replicas.
+Readiness fails on the first unsuccessful five-second probe. Liveness is independent. Measure how quickly your load balancer stops sending new connections to a terminating Pod. Set `preStopSeconds` to cover that delay (default 5). Test new joins and held transfers during a rolling update with two Java replicas. Replicas in the same scope share [activity during partial status failures](status.md#counters) through existing Leases without extra chart settings.
 
 Sessions drain for 30 seconds by default. To extend this, use `extraArgs: ["--shutdown-timeout=60s"]`. The chart accepts whole hours, minutes and seconds, including `1m30s`. It reserves the preStop delay, the longer of the drain or the 10-second pending wake interval, and another 10 seconds for Lease release and final activity writes. The minimum Pod grace period is 45 seconds. A 60-second drain with the default preStop delay gets 75 seconds.
 
