@@ -22,11 +22,12 @@ Use [`gateway explain HOST`](reference.md#explain-a-hostname) for a read-only ro
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
+| `--java-proxy-v2-trusted-cidrs` | unset | Require incoming PROXY v2 on all Java listeners. Comma-separated IPv4 or IPv6 network CIDRs of trusted TCP peers. Repeated flags add networks. Empty entries, host bits, mapped IPv6 prefixes and /0 are rejected |
 | `--handshake-timeout` | 10s | Time to send the handshake, and for unavailable routes to finish the status exchange. Must be positive |
 | `--backend-dial-timeout` | 5s | Per endpoint. Must be positive |
 | `--shutdown-timeout` | 30s | Positive session drain time. Budget the preStop delay (5s by default), the longer of the drain or a 10s pending wake, and 10s for Lease release and final activity writes. Keep at least 45s of Pod grace. [Helm derives this budget](helm.md#rolling-updates). In raw manifests, adjust `terminationGracePeriodSeconds` when changing either delay. |
 | `--max-pending-connections` | 1024 | Concurrent Java handshakes and dials per replica, including hold probes. Must be positive |
-| `--max-held-connections-per-ip` | 0 | Concurrent holds per TCP peer IP across all routes on a replica. Zero disables this limit |
+| `--max-held-connections-per-ip` | 0 | Concurrent holds per client IP (PROXY source when enabled) across all routes on a replica. Zero disables this limit |
 | `--max-held-connections-per-route` | 0 | Concurrent holds per MinecraftRoute UID across all its hostnames on a replica. Zero disables this limit |
 | `--max-held-connections` | 1000 | Joining players one replica holds at once (routes with `unavailable.holdTimeout`). Must be positive |
 

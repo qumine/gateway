@@ -50,7 +50,7 @@ func (j *pendingJava) hold(ctx context.Context, log *slog.Logger, conn net.Conn,
 	if !ok {
 		return false
 	}
-	release := j.reserveHold(conn.RemoteAddr(), b.Route.UID)
+	release := j.reserveHold(j.source, b.Route.UID)
 	if release == nil {
 		holds[holdRefused].Inc()
 		return false

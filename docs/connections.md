@@ -7,7 +7,7 @@ Route updates apply to new connections. Existing Java connections and establishe
 Gateway accepts the Java 1.7+ handshake layout with status, login or transfer intent. The address limit is 4096 bytes including properties and mod-loader suffixes. A legacy 1.6 ping carries a hostname and can reach a backend or get the unavailable message. Older pings without a hostname, malformed input and unknown hosts close the connection.
 
 - The handshake timeout defaults to 10s. Gateway tries up to two ready endpoints starting at random, with a 5s dial timeout each. After dialing, it rechecks the route identity, drain state and endpoint readiness before replaying the original bytes.
-- With `proxyProtocol: V2`, Gateway prepends the client's source and destination addresses. It cannot accept incoming PROXY headers. A clean half-close allows the other direction 30s to finish.
+- With `proxyProtocol: V2`, Gateway prepends the client's source and destination addresses. To receive these addresses from a trusted load balancer, configure [incoming PROXY v2](helm.md#incoming-proxy-v2) separately. A clean half-close allows the other direction 30s to finish.
 - Drained, missing or unreachable backends use the [unavailable settings](routes.md#unavailable-response). Status reports the client's protocol, 0/0 players and the configured message. Logins and transfers can request a wake. [Holds](hold.md) default to a maximum of 1,000 per replica.
 - Activity detection expects an encryption response within 16 plain client frames, each at most 32 KiB. Do not rely on it for offline-mode login.
 

@@ -75,12 +75,13 @@ type Options struct {
 	LeaderRenewDeadline time.Duration
 	LeaderRetryPeriod   time.Duration
 
-	HandshakeTimeout time.Duration
-	DialTimeout      time.Duration
-	ShutdownTimeout  time.Duration
-	MaxPending       int
-	MaxHeldPerIP     int
-	MaxHeldPerRoute  int
+	HandshakeTimeout   time.Duration
+	TrustedJavaProxies []netip.Prefix
+	DialTimeout        time.Duration
+	ShutdownTimeout    time.Duration
+	MaxPending         int
+	MaxHeldPerIP       int
+	MaxHeldPerRoute    int
 	// MaxHeld bounds the joining players one replica holds at once.
 	MaxHeld int
 	// BedrockAdvertiseAddresses are the IPs Bedrock clients send their
@@ -160,6 +161,11 @@ func (o *Options) Validate() (*types.NamespacedName, error) {
 	} {
 		if d.value <= 0 {
 			return nil, fmt.Errorf("the %s (%s) must be positive", d.name, d.value)
+		}
+	}
+	for _, prefix := range o.TrustedJavaProxies {
+		if !prefix.IsValid() || prefix.Bits() == 0 || prefix.Addr().Is4In6() || prefix != prefix.Masked() {
+			return nil, errors.New("trusted Java proxies require canonical IPv4 or IPv6 network prefixes narrower than /0")
 		}
 	}
 	if o.MaxPending <= 0 || o.MaxHeldPerIP < 0 || o.MaxHeldPerRoute < 0 {
@@ -326,7 +332,8 @@ func New(cfg *rest.Config, o Options, log *slog.Logger) (*Gateway, error) {
 	})
 	g.dp = dataplane.New(dataplane.Options{BindAddress: o.BindAddress, ShutdownTimeout: o.ShutdownTimeout,
 		Java: dataplane.JavaOptions{
-			HandshakeTimeout: o.HandshakeTimeout, DialTimeout: o.DialTimeout,
+			TrustedJavaProxies: o.TrustedJavaProxies,
+			HandshakeTimeout:   o.HandshakeTimeout, DialTimeout: o.DialTimeout,
 			MaxPending: o.MaxPending, MaxHeldPerIP: o.MaxHeldPerIP, MaxHeldPerRoute: o.MaxHeldPerRoute,
 			MaxHeld: o.MaxHeld, CountDelay: o.CountDelay, Dial: o.Dial, Hooks: g.counters, Log: log.With("logger", "java"),
 		},

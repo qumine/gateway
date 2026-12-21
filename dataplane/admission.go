@@ -12,7 +12,8 @@ import (
 // to a hold. Only the serving goroutine releases it, including on errors.
 type pendingJava struct {
 	*Java
-	released bool
+	released            bool
+	source, destination net.Addr
 }
 
 func (j *Java) admit() *pendingJava {

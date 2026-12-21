@@ -34,6 +34,8 @@ The platform team supplies a GatewayClass with controller `gateway.qumine.io/min
 
 [Java connections](connections.md#java) carry the original handshake to a ready endpoint. An unavailable route can answer pings, request a wake or [hold the player](hold.md).
 
+Incoming [PROXY v2](helm.md#incoming-proxy-v2) is disabled by default. With trusted CIDRs configured, Gateway checks the TCP peer before reading a header. Only a v2 PROXY command with TCP over IPv4 or IPv6 is accepted. Gateway skips framed TLVs and closes untrusted, plain or malformed connections before routing or waking a server. The header and Minecraft handshake share one deadline. Routing still uses the Java hostname and listener port. The source IP determines hold limits. A route with `spec.proxyProtocol: V2` gets a new header with the original source and destination addresses and ports.
+
 Each replica shares [Java limits](flags.md#connections-and-shutdown) across listeners. A pending slot covers handshake reading, backend dialing and handshake replay, or the local reply and close. Forwarded sessions and admitted holds release the slot. Players waiting on the same route and endpoints share one slot per readiness probe. If no slot is available, the probe retries on the next tick. At capacity, Gateway closes new sockets before reading a hostname or requesting a wake. Existing sessions continue.
 
 A supported join over a hold limit gets the normal retry message and can still request a wake. Status pings never request a wake. See [Helm configuration](helm.md), [refusal metrics](monitoring.md) and the [Grafana dashboard and Prometheus alerts](monitoring.md#dashboard-and-alerts).

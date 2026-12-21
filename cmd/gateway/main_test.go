@@ -117,3 +117,19 @@ func TestKubernetesVerbosity(t *testing.T) {
 		}
 	}
 }
+
+func TestTrustedJavaProxies(t *testing.T) {
+	const flag = "--java-proxy-v2-trusted-cidrs="
+	o, _, _, err := parseFlags([]string{flag + "192.0.2.0/24, 2001:db8::/32"}, getenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(o.TrustedJavaProxies, []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24"), netip.MustParsePrefix("2001:db8::/32")}) {
+		t.Fatal(o.TrustedJavaProxies)
+	}
+	for _, value := range []string{"", "192.0.2.1", "192.0.2.1/24", "0.0.0.0/0", "::/0", "192.0.2.0/24,"} {
+		if _, _, _, err := parseFlags([]string{flag + value}, getenv); err == nil {
+			t.Errorf("accepted %q", value)
+		}
+	}
+}

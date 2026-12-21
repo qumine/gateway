@@ -14,6 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/qumine/gateway/minecraft"
+	"github.com/qumine/gateway/proxyproto"
 	"github.com/qumine/gateway/routing"
 )
 
@@ -36,6 +37,8 @@ type Hooks interface {
 
 // JavaOptions controls pre-login deadlines, hold capacity and session accounting.
 type JavaOptions struct {
+	// TrustedJavaProxies, when nonempty, requires PROXY v2 from a listed peer.
+	TrustedJavaProxies []netip.Prefix
 	// HandshakeTimeout bounds reading the handshake and, for unavailable
 	// routes, the status exchange.
 	HandshakeTimeout time.Duration
@@ -118,6 +121,22 @@ func (j *pendingJava) serveConn(ctx, hard context.Context, conn net.Conn, port i
 	// This buffer lives for the whole session. Larger login frames are
 	// read directly into their own storage by ReadFrame.
 	br := bufio.NewReaderSize(conn, 1536)
+	j.source, j.destination = conn.RemoteAddr(), conn.LocalAddr()
+	if len(j.opts.TrustedJavaProxies) > 0 {
+		peer, ok := j.source.(*net.TCPAddr)
+		if !ok || !slices.ContainsFunc(j.opts.TrustedJavaProxies, func(p netip.Prefix) bool {
+			return p.Contains(peer.AddrPort().Addr().Unmap())
+		}) {
+			recordHandshake("unknown", resultMalformed)
+			return
+		}
+		src, dst, err := proxyproto.ReadV2(br)
+		if err != nil {
+			recordHandshake("unknown", resultMalformed)
+			return
+		}
+		j.source, j.destination = src, dst
+	}
 	first, err := br.Peek(1)
 	if err != nil {
 		recordHandshake("unknown", resultMalformed)
@@ -126,7 +145,9 @@ func (j *pendingJava) serveConn(ctx, hard context.Context, conn net.Conn, port i
 	if first[0] == minecraft.LegacyPingByte {
 		// Legacy clients send a short ping and wait for the answer, so the
 		// bytes that tell the forms apart are only waited for briefly.
-		_ = conn.SetReadDeadline(time.Now().Add(min(legacyWait, j.opts.HandshakeTimeout)))
+		if short := time.Now().Add(legacyWait); short.Before(deadline) {
+			_ = conn.SetReadDeadline(short)
+		}
 		if head, _ := br.Peek(3); !minecraft.StartsHandshake(head) {
 			j.serveLegacy(ctx, hard, log, conn, br, port)
 			return
