@@ -165,6 +165,12 @@ func (c *Counters) SessionCounted(ref routing.RouteRef) func() {
 	c.mu.Lock()
 	rc := c.get(ref)
 	rc.active++
+	if rc.active == 1 {
+		// Report occupancy without waiting for the next tick. The writer
+		// checks whether the route still requests activity.
+		rc.activeInc++
+		c.signal()
+	}
 	if !rc.bound && rc.stopTick == nil {
 		rc.resync = true
 		c.signal()
