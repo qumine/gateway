@@ -2,6 +2,7 @@ package routing
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -52,6 +53,7 @@ type Watcher struct {
 	apply func(*Snapshot)
 	log   *slog.Logger
 
+	icons   map[[sha256.Size]byte]bool
 	pending chan struct{}
 	// waits takes a WaitForBuild's channel, closed once a snapshot whose
 	// build started after the loop received it was applied.
@@ -199,7 +201,30 @@ func (t *Watcher) build(ctx context.Context) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	return Build(t.opts, *in), nil
+	return t.snapshot(*in), nil
+}
+
+// The watcher builds serially. Carry only validation results used in this
+// snapshot forward, never route state or image data.
+func (t *Watcher) snapshot(in Input) *Snapshot {
+	const maxIcons = 4096
+	next := make(map[[sha256.Size]byte]bool, len(t.icons))
+	s := build(t.opts, in, func(icon string) bool {
+		key := sha256.Sum256([]byte(icon))
+		if valid, ok := next[key]; ok {
+			return valid
+		}
+		valid, ok := t.icons[key]
+		if !ok {
+			valid = validJavaIcon(icon)
+		}
+		if len(next) < maxIcons {
+			next[key] = valid
+		}
+		return valid
+	})
+	t.icons = next
+	return s
 }
 
 // ReadInput collects Build inputs directly from the API server. The watcher's
