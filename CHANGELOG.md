@@ -10,6 +10,7 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ### Added
 
+- Set `gateway.javaEnabled=false` for a [Bedrock-only Helm release](docs/helm.md#separate-java-and-bedrock-releases) while keeping Java on a separate, independently scaled Gateway.
 - [Monitoring](docs/monitoring.md) now shows the number and oldest age of pending route acknowledgements. Example alerts cover stalled acknowledgements and listener bind failures.
 - [Gateway explain](docs/reference.md#explain-a-hostname) supports `--output json` and optional `--replicas` evidence for route watermarks and listener ports.
 - Run `qumine-gateway explain HOST` on Linux, macOS or Windows, including as a [kubectl plugin](docs/releases.md#install-the-diagnostics-cli). Release archives include SHA-256 checksums and signed build provenance.

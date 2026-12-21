@@ -22,6 +22,8 @@ gateway:
   name: minecraft
   className: qumine-minecraft
   createClass: true
+  # Disable only for Bedrock-only releases. Simple Voice Chat requires Java.
+  javaEnabled: true
   javaPort: 25565
   # Use Same for a single namespace, or Selector with a namespace selector.
   allowedNamespaces:
