@@ -420,7 +420,7 @@ func TestListenerOpenClose(t *testing.T) {
 func TestSecondDeployment(t *testing.T) {
 	needEnvtest(t)
 	t.Parallel()
-	// Only the end of a counted session can move activeSequence here.
+	// Keep periodic ticks out of the session's start and end reports.
 	d := startDeployment(t, func(o *Options) {
 		o.CountDelay = time.Millisecond
 		o.ActivityIntervalOverride = time.Hour
@@ -490,7 +490,7 @@ func TestSecondDeployment(t *testing.T) {
 	})
 	// The first deployment reports the route's activity every 2s.
 	eventually(t, "activity reported", func() error {
-		if a := getRoute(t, r).Status.Activity; a == nil || a.ReportSequence < 1 {
+		if a := getRoute(t, r).Status.Activity; a == nil || a.ReportSequence < 1 || a.ActiveSequence != 1 {
 			return fmt.Errorf("activity = %+v", a)
 		}
 		return nil
@@ -500,8 +500,8 @@ func TestSecondDeployment(t *testing.T) {
 	if err := k8s.Get(ctx, d.lease, &lease); !apierrors.IsNotFound(err) {
 		t.Errorf("replica lease after shutdown: %v", err)
 	}
-	if a := getRoute(t, r).Status.Activity; a == nil || a.ActiveSequence < 1 {
-		t.Errorf("activity after a counted session ended in the drain = %+v, want activeSequence at least 1", a)
+	if a := getRoute(t, r).Status.Activity; a == nil || a.ActiveSequence != 2 {
+		t.Errorf("activity after a counted session ended in the drain = %+v, want activeSequence 2", a)
 	}
 	if _, err := ping(addr, host); err == nil {
 		t.Error("stopped deployment still serves")

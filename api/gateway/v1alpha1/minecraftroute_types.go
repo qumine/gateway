@@ -334,11 +334,11 @@ type RouteActivity struct {
 	// +kubebuilder:validation:Minimum=0
 	ReportSequence int64 `json:"reportSequence"`
 
-	// activeSequence is incremented every spec.activityReportInterval by
-	// each replica that holds counted connections, and once more when its
-	// last one closes. A counted connection is a login (never a status ping)
-	// that sent its Encryption Response and stayed open for 60 seconds, so
-	// pings, probes and logins that never authenticate do not count.
+	// activeSequence advances when a replica counts its first connection,
+	// every spec.activityReportInterval while it holds counted connections,
+	// and when its last one closes. Java logins count 60 seconds after the
+	// Encryption Response. Bedrock media sessions count after 60 seconds.
+	// Status pings do not count.
 	// +required
 	// +kubebuilder:validation:Minimum=0
 	ActiveSequence int64 `json:"activeSequence"`

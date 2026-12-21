@@ -16,6 +16,8 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ### Fixed
 
+- Each replica now [reports activity](docs/status.md#counters) as soon as its first session counts, so a busy world no longer appears idle until the next reporting interval.
+
 - When one replica can renew its Lease but cannot write route counters, peers in the same Gateway scope now [report its counted sessions](docs/status.md#counters) so occupied worlds keep showing activity.
 
 ## 0.2.0 — 2026-12-21

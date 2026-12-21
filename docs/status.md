@@ -50,7 +50,7 @@ Keep replicas in a scope on matching versions and use API servers with numeric r
 Counters belong to the route across parents. Each replica can update them.
 
 - `status.wakeRequests` increases for unavailable joins with wake enabled. Each replica groups requests within 10 seconds, so the counter can lag. Java pings never count. Bedrock discovery requires `OnDiscovery`.
-- With `activityReportInterval`, `status.activity.reportSequence` advances as replicas report. `activeSequence` advances while counted sessions exist and once when a replica's last counted session ends. These sequences measure change, not player totals.
+- With `activityReportInterval`, `status.activity.reportSequence` advances as replicas report. Each replica advances `activeSequence` as soon as its first session counts, at each interval while it has counted sessions, and when its last counted session ends. These sequences measure change, not player totals.
 - Java connections count after staying open 60 seconds following the encryption response. Bedrock media sessions count after 60 seconds. Held clients and voice traffic do not count. A replica that loses a route can still report active sessions from before the change.
 
 A ready replica can fail to write counters. Wake requests can be delayed. While the replica can renew its Lease, peers in the same scope [report its counted sessions](maintainers/architecture.md#counter-write-failures) on their next report after observing the failure. If Lease updates also stop, an occupied world can still appear idle. Alert on [status write failures](monitoring.md#reading-the-signals) and check API access and webhooks.

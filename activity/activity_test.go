@@ -397,16 +397,27 @@ func TestActivity(t *testing.T) {
 		// a ticks at 30s and 60s, b at 40s, after a had reported.
 		synctest.Sleep(55 * time.Second)
 		want(2, 0)
-		// A player joins through b, which ticks at 70s.
+		// At 65s each replica reports its first counted session immediately.
 		release := b.SessionCounted(ref)
-		synctest.Sleep(10 * time.Second)
+		synctest.Wait()
 		want(2, 1)
+		second := b.SessionCounted(ref)
 		release()
 		synctest.Wait()
+		want(2, 1)
+		other := a.SessionCounted(ref)
+		synctest.Wait()
 		want(2, 2)
-		// a reports at 90s and 120s; nobody is active.
+		// b still reports activity at 70s even though a reported at 60s.
+		synctest.Sleep(10 * time.Second)
+		want(2, 3)
+		second()
+		other()
+		synctest.Wait()
+		want(2, 5)
+		// a reports at 90s and 120s while both replicas are idle.
 		synctest.Sleep(time.Minute)
-		want(4, 2)
+		want(4, 5)
 	})
 }
 
@@ -432,7 +443,10 @@ func TestActivityAfterTheListenerMoved(t *testing.T) {
 		if err := c.Get(t.Context(), ref.NamespacedName, &r); err != nil {
 			t.Fatal(err)
 		}
-		r.Status.Activity = &gatewayv1alpha1.RouteActivity{ReportSequence: 50}
+		if r.Status.Activity == nil {
+			t.Fatal("missing activity before rebind")
+		}
+		r.Status.Activity.ReportSequence = 50
 		if err := c.Status().Update(t.Context(), &r); err != nil {
 			t.Fatal(err)
 		}
@@ -488,6 +502,9 @@ func TestActivityAfterTheListenerMoved(t *testing.T) {
 					release = a.SessionCounted(ref)
 				}
 				synctest.Sleep(time.Second)
+				if before == nil && status(t, c).Activity != nil {
+					t.Fatal("counting a session reported activity on a disabled route")
+				}
 				a.Sync(nil, &routing.Snapshot{})
 				if tc.update != nil {
 					tc.update(t, c)
@@ -523,16 +540,21 @@ func TestActivityAfterTheListenerMoved(t *testing.T) {
 				// Two ticks of a ticker that started within the first 2s.
 				synctest.Sleep(63 * time.Second)
 				if tc.closedAtOnce {
-					want(0, 1)
+					want(0, 2)
 					return
 				}
-				want(tc.report, 2)
+				active := int64(2)
+				// Only routes already reporting when the session counted got the first increment.
+				if before != nil {
+					active++
+				}
+				want(tc.report, active)
 				release()
 				synctest.Wait()
-				want(tc.report, 3)
+				want(tc.report, active+1)
 				if !tc.rebind {
 					synctest.Sleep(time.Minute)
-					want(0, 3)
+					want(0, active+1)
 				}
 			})
 		})
