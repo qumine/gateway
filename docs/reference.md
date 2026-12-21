@@ -36,7 +36,7 @@ The platform team supplies a GatewayClass with controller `gateway.qumine.io/min
 
 Each replica shares [Java limits](flags.md#connections-and-shutdown) across listeners. A pending slot covers handshake reading, backend dialing and handshake replay, or the local reply and close. Forwarded sessions and admitted holds release the slot. Players waiting on the same route and endpoints share one slot per readiness probe. If no slot is available, the probe retries on the next tick. At capacity, Gateway closes new sockets before reading a hostname or requesting a wake. Existing sessions continue.
 
-A supported join over a hold limit gets the normal retry message and can still request a wake. Status pings never request a wake. See [Helm configuration](helm.md) and [refusal metrics](monitoring.md).
+A supported join over a hold limit gets the normal retry message and can still request a wake. Status pings never request a wake. See [Helm configuration](helm.md), [refusal metrics](monitoring.md) and the [Grafana dashboard and Prometheus alerts](monitoring.md#dashboard-and-alerts).
 
 ## Simple Voice Chat data plane
 

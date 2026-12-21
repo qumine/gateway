@@ -60,7 +60,7 @@ To [hold players during startup](hold.md#who-is-held), set `spec.unavailable.hol
 
 ## Monitoring
 
-Scrape each Pod on the named `metrics` port. Use [Prometheus or VictoriaMetrics discovery](monitoring.md#discovery) or supply `podAnnotations` for an existing annotation-based job. The game Service does not expose the metrics or probe ports. On shared clusters, [restrict access to collectors](monitoring.md#shared-cluster-access).
+Scrape each Pod on the named `metrics` port. Use [Prometheus or VictoriaMetrics discovery](monitoring.md#discovery) or supply `podAnnotations` for an existing annotation-based job. The game Service does not expose the metrics or probe ports. See the [Grafana dashboard and Prometheus alerts](monitoring.md#dashboard-and-alerts). On shared clusters, [restrict access to collectors](monitoring.md#shared-cluster-access).
 
 ## Shared voice
 

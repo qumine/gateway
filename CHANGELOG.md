@@ -4,6 +4,10 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+### Added
+
+- [Monitor backend TCP dials, Java handshake results by intent and route acknowledgement time](docs/monitoring.md) with an importable Grafana dashboard and example Prometheus alerts.
+
 ## 0.2.0 — 2026-12-21
 
 ### Added

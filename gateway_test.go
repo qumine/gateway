@@ -570,6 +570,10 @@ func TestGatewayScrape(t *testing.T) {
 			t.Fatal(w.Code, w.Body.String())
 		}
 		for _, sample := range []string{
+			`qumine_gateway_backend_dial_duration_seconds_count{protocol="bedrock"} `,
+			`qumine_gateway_backend_dial_failures_total{protocol="java",reason="timeout"} `,
+			`qumine_gateway_java_handshakes_total{intent="transfer",result="proxied"} `,
+			"qumine_gateway_route_ack_duration_seconds_count ",
 			"qumine_gateway_serving " + serving + "\n",
 			"qumine_gateway_connections_total{result=\"no_route\"} ",
 			"qumine_gateway_holds_total{outcome=\"refused\"} ",

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"slices"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	dto "github.com/prometheus/client_model/go"
 	coordinationv1 "k8s.io/api/coordination/v1"
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -331,6 +333,37 @@ func TestStaleLeaseList(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+func TestAckDurationOncePerGeneration(t *testing.T) {
+	sample := func() *dto.Histogram {
+		var m dto.Metric
+		if err := ackDuration.Write(&m); err != nil {
+			t.Fatal(err)
+		}
+		return m.GetHistogram()
+	}
+	before := sample()
+	synctest.Test(t, func(t *testing.T) {
+		w := &Writer{APIReader: fake.NewClientBuilder().WithScheme(scheme()).Build(), Scope: replica.ScopeFor(nil)}
+		w.acks.reset()
+		r := &gatewayv1alpha1.MinecraftRoute{UID: "u", Generation: 1, ResourceVersion: "100"}
+		for range 2 {
+			w.acks.observeRoute(r)
+			synctest.Sleep(3 * time.Second)
+			for range 2 {
+				if ok, err := w.acknowledged(t.Context(), r); err != nil || !ok {
+					t.Fatalf("acknowledged = %v, %v", ok, err)
+				}
+			}
+			r.Generation++
+			r.ResourceVersion = "101"
+		}
+	})
+	after := sample()
+	if after.GetSampleCount()-before.GetSampleCount() != 2 || math.Abs(after.GetSampleSum()-before.GetSampleSum()-6) > 1e-6 {
+		t.Errorf("want two 3s acknowledgements, got %v -> %v", before, after)
 	}
 }
 

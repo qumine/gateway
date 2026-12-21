@@ -1,0 +1,36 @@
+groups:
+  - name: qumine-gateway
+    rules:
+      - alert: QuMineGatewayReplicaUnavailable
+        expr: |
+          up{job="qumine-gateway"} == 0
+          or qumine_gateway_serving{job="qumine-gateway"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Gateway {{ $labels.instance }} is unreachable or has stopped admitting connections'
+          description: Check Pod health, scrape access and replica Lease renewals.
+      - alert: QuMineGatewayBackendDialsFailing
+        expr: |
+          sum by (namespace, release, protocol) (
+            increase(qumine_gateway_backend_dial_failures_total{job="qumine-gateway",reason!="canceled"}[5m])
+          ) >= 5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Repeated {{ $labels.protocol }} dial failures for {{ $labels.namespace }}/{{ $labels.release }}'
+          description: Check backend ports, EndpointSlices and network policies. Retries count separately.
+      - alert: QuMineGatewaySlowRouteAcknowledgement
+        expr: |
+          sum by (namespace, release) (
+            increase(qumine_gateway_route_ack_duration_seconds_count{job="qumine-gateway"}[10m])
+          ) - sum by (namespace, release) (
+            increase(qumine_gateway_route_ack_duration_seconds_bucket{job="qumine-gateway",le=~"60(\\.0)?"}[10m])
+          ) >= 1
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Route acknowledgement exceeded one minute for {{ $labels.namespace }}/{{ $labels.release }}'
+          description: Inspect replica Leases and route Programmed conditions. Only completed acknowledgements are measured.
