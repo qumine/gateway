@@ -259,6 +259,7 @@ func TestUnavailable(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		drained := binding("drained", true)
 		drained.Drain = true
+		drained.Unavailable.StartupMessage = "Starting now"
 		dead := binding("dead", false)
 		// Two timed-out dials exhaust the handshake deadline. The status
 		// exchange still needs its own deadline to return a pong.
@@ -305,7 +306,11 @@ func TestUnavailable(t *testing.T) {
 			}
 			r.set("draining.example.com", draining)
 			msg, err := mctest.Join(connect(t.Context(), t, j), host)
-			if err != nil || msg != "Starting.\nTry again soon." {
+			want := "Starting.\nTry again soon."
+			if host == "drained.example.com" {
+				want = "Starting now"
+			}
+			if err != nil || msg != want {
 				t.Errorf("%s: disconnect = %q, %v", host, msg, err)
 			}
 		}

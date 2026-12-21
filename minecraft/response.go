@@ -17,8 +17,9 @@ const (
 // only when protocol versions differ; the gateway echoes the client's.
 const versionName = "QuMine"
 
-// Status omits optional fields such as player samples and server icons.
+// Status describes a modern Java server list response.
 type Status struct {
+	Favicon     string        `json:"favicon,omitempty"`
 	Version     StatusVersion `json:"version"`
 	Players     StatusPlayers `json:"players"`
 	Description TextComponent `json:"description"`

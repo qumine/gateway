@@ -471,6 +471,11 @@ func TestBindingCarriesSpec(t *testing.T) {
 		!b.Unavailable.WakeOnJoin || b.ActivityInterval != time.Minute || b.ReportSequence != 7 || b.Route.UID != "t1/r" {
 		t.Errorf("binding = %+v", b)
 	}
+	// A truncated PNG can match the CRD header check. Drop only the icon.
+	in.Routes[0].Spec.Unavailable.JavaIcon = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAAAAACPAi4C"
+	if u := Build(opts, in).Lookup(javaPort, "a.example.com").Unavailable; u.JavaIcon != "" || u.MOTD != "zzz" {
+		t.Errorf("invalid icon changed status: %+v", u)
+	}
 	// The snapshot does not alias the input.
 	in.Routes[0].Spec.Unavailable.MOTD = "changed"
 	if b.Unavailable.MOTD != "zzz" {

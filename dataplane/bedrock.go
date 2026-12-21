@@ -206,7 +206,13 @@ func (s *signaling) status(w http.ResponseWriter, req *http.Request, host string
 		s.b.opts.Hooks.WakeRequested(cur.Route)
 	}
 	v := s.b.version(cur.Route.UID)
-	body, _ := json.Marshal(nethernet.Status{Name: string(cur.Unavailable.MOTD), Protocol: v.protocol, Version: v.version})
+	u := cur.Unavailable
+	if v.version == "" {
+		v = backendVersion{protocol: int(u.BedrockProtocol), version: u.BedrockVersion}
+	}
+	body, _ := json.Marshal(nethernet.Status{
+		Name: unavailableMOTD(u, s.b.opts.WakePolicy != Disabled), Protocol: v.protocol, Version: v.version,
+	})
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(body)
@@ -254,7 +260,7 @@ func (s *signaling) join(w http.ResponseWriter, req *http.Request, host string, 
 			wakes["bedrock_join"].Inc()
 			s.b.opts.Hooks.WakeRequested(cur.Route)
 		}
-		plain(w, http.StatusServiceUnavailable, disconnectMessage(cur))
+		plain(w, http.StatusServiceUnavailable, disconnectMessage(cur, s.b.opts.WakePolicy != Disabled))
 		return
 	}
 	if res.code < 200 || res.code >= 300 {

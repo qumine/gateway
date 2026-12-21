@@ -257,7 +257,7 @@ func (j *pendingJava) unavailable(ctx context.Context, log *slog.Logger, conn ne
 			return
 		}
 		_ = conn.SetWriteDeadline(time.Now().Add(j.opts.HandshakeTimeout))
-		_, _ = conn.Write(minecraft.LoginDisconnectPacket(disconnectMessage(b)))
+		_, _ = conn.Write(minecraft.LoginDisconnectPacket(disconnectMessage(b, true)))
 		return
 	}
 	// Status Request, then Ping; some clients only ping. The dial may have
@@ -271,7 +271,9 @@ func (j *pendingJava) unavailable(ctx context.Context, log *slog.Logger, conn ne
 		kind, ping := minecraft.ParseStatusRequest(payload)
 		switch kind {
 		case minecraft.StatusRequestStatus:
-			st := minecraft.UnavailableStatus(hs.ProtocolVersion, string(u.MOTD))
+			st := minecraft.UnavailableStatus(hs.ProtocolVersion, unavailableMOTD(u, true))
+			st.Favicon = u.JavaIcon
+			st.Players.Max = int(u.JavaMaxPlayers)
 			if _, err := conn.Write(minecraft.StatusResponsePacket(st)); err != nil {
 				return
 			}
@@ -327,7 +329,7 @@ func (j *pendingJava) serveLegacy(ctx, hard context.Context, log *slog.Logger, c
 	result := resultClosed
 	if b.Unavailable != nil {
 		_ = conn.SetWriteDeadline(time.Now().Add(j.opts.HandshakeTimeout))
-		if _, err := conn.Write(minecraft.LegacyKickPacket(p, string(b.Unavailable.MOTD))); err == nil {
+		if _, err := conn.Write(minecraft.LegacyKickPacket(p, unavailableMOTD(b.Unavailable, true))); err == nil {
 			result = resultLegacy
 		}
 	}

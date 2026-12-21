@@ -32,7 +32,7 @@ The platform team supplies a GatewayClass with controller `gateway.qumine.io/min
 
 ## Data plane
 
-[Java connections](connections.md#java) carry the original handshake to a ready endpoint. An unavailable route can answer pings, request a wake or [hold the player](hold.md).
+[Java connections](connections.md#java) carry the original handshake to a ready endpoint. An unavailable route can [customize status and join messages](routes.md#unavailable-response), answer pings, request a wake or [hold the player](hold.md).
 
 Incoming [PROXY v2](helm.md#incoming-proxy-v2) is disabled by default. With trusted CIDRs configured, Gateway checks the TCP peer before reading a header. Only a v2 PROXY command with TCP over IPv4 or IPv6 is accepted. Gateway skips framed TLVs and closes untrusted, plain or malformed connections before routing or waking a server. The header and Minecraft handshake share one deadline. Routing still uses the Java hostname and listener port. The source IP determines hold limits. A route with `spec.proxyProtocol: V2` gets a new header with the original source and destination addresses and ports.
 

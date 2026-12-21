@@ -248,6 +248,8 @@ func TestBedrockStatusUnavailable(t *testing.T) {
 		}(), nil},
 		{"dial failed", bedrockBinding("srv", true), failing},
 	} {
+		c.b.Unavailable.BedrockVersion = "26.50"
+		c.b.Unavailable.BedrockProtocol = 924
 		st.router.set("play.example.com", c.b)
 		if c.dial != nil {
 			st.b.opts.Dial = c.dial
@@ -396,12 +398,22 @@ func TestBedrockWakePolicies(t *testing.T) {
 		want   int
 	}{{"", 1}, {OnJoin, 1}, {Disabled, 0}, {OnDiscovery, 2}} {
 		st := newSignalingTest(t, BedrockOptions{WakePolicy: p.policy})
-		st.router.set("play.example.com", bedrockBinding("sleeping", false))
-		if w := st.do("GET", "/v1/join", "play.example.com", "", ""); w.Code != 200 {
-			t.Fatal(w.Code)
+		b := bedrockBinding("sleeping", false)
+		u := b.Unavailable
+		u.SleepingMOTD, u.StartupMessage = "Join to start", "Starting now"
+		u.BedrockVersion, u.BedrockProtocol = "26.60", 944
+		st.router.set("play.example.com", b)
+		name, msg := string(u.SleepingMOTD), string(u.StartupMessage)
+		if p.policy == Disabled {
+			name, msg = string(u.MOTD), string(u.DisconnectMessage)
 		}
-		if w := st.do("POST", "/v1/join/id-123", "play.example.com", "application/sdp", offer); w.Code != 503 {
-			t.Fatal(w.Code)
+		w := st.do("GET", "/v1/join", "play.example.com", "", "")
+		var got nethernet.Status
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got != (nethernet.Status{Name: name, Version: "26.60", Protocol: 944}) {
+			t.Fatalf("policy %q: status = %d %s", p.policy, w.Code, w.Body)
+		}
+		if w := st.do("POST", "/v1/join/id-123", "play.example.com", "application/sdp", offer); w.Code != 503 || w.Body.String() != msg {
+			t.Fatalf("policy %q: join = %d %s", p.policy, w.Code, w.Body)
 		}
 		off := bedrockBinding("stopped", false)
 		off.Unavailable.WakeOnJoin = false

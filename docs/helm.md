@@ -69,7 +69,9 @@ extraArgs:
 
 The optional `--max-held-connections-per-ip` counts the PROXY source IP when enabled and otherwise the TCP peer across routes. Leave it at zero if a proxy or load balancer hides player addresses. Allow room for multiple players sharing an address when enabling it. Both narrower hold limits default to zero (disabled).
 
-To [hold players during startup](hold.md#who-is-held), set `spec.unavailable.holdTimeout` on the route and enable `accepts-transfers=true` on the backend. Set `spec.unavailable.wakeOnJoin=true` if a controller should start the server. An unrecognized protocol can request a wake and receive the reconnect message.
+For manually managed MinecraftRoutes, upgrade the CRD before configuring [unavailable messages, Java icons and capacity, and Bedrock version hints](routes.md#unavailable-response). These settings require no Server image changes. For routes managed by QuMine Operator, configure sleeping, starting and stopped messages through the Operator’s class settings.
+
+To [hold players during startup](hold.md#who-is-held) on a manually managed route, set `spec.unavailable.holdTimeout` and enable `accepts-transfers=true` on the backend. Set `spec.unavailable.wakeOnJoin=true` if a controller should start the server. An unrecognized protocol can request a wake and receive the reconnect message.
 
 ## Monitoring
 

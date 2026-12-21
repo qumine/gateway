@@ -47,9 +47,19 @@ func dialTCP(ctx context.Context, address string) (net.Conn, error) {
 	return d.DialContext(ctx, "tcp", address)
 }
 
-func disconnectMessage(b *routing.Binding) string {
+func unavailableMOTD(u *gatewayv1alpha1.UnavailableResponse, wakeAllowed bool) string {
+	if wakeAllowed && u.WakeOnJoin && u.SleepingMOTD != "" {
+		return string(u.SleepingMOTD)
+	}
+	return string(u.MOTD)
+}
+
+func disconnectMessage(b *routing.Binding, wakeAllowed bool) string {
 	if b == nil || b.Unavailable == nil {
 		return defaultDisconnectMessage
+	}
+	if u := b.Unavailable; wakeAllowed && u.WakeOnJoin && u.StartupMessage != "" {
+		return string(u.StartupMessage)
 	}
 	return cmp.Or(string(b.Unavailable.DisconnectMessage), defaultDisconnectMessage)
 }

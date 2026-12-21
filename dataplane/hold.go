@@ -143,7 +143,7 @@ func (j *Java) holdConfiguration(ctx context.Context, conn net.Conn, br *bufio.R
 		return err == nil
 	}
 	disconnect := func(b *routing.Binding) {
-		write(minecraft.ConfigDisconnectPacket(disconnectMessage(b)))
+		write(minecraft.ConfigDisconnectPacket(disconnectMessage(b, true)))
 	}
 	// last is the held route as last seen, for its disconnect message once
 	// it is gone.

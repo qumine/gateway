@@ -18,10 +18,32 @@ A `gateway.qumine.io/v1alpha1` MinecraftRoute (`mcroute`) selects one backend Se
 
 ### Unavailable response
 
+For a MinecraftRoute you manage yourself, configure `spec.unavailable` as shown below. Gateway serves these responses without any change to the Server image.
+
+If QuMine Operator manages the route, use its class settings for sleeping, starting and stopped messages. Operator selects the messages for the current state and can overwrite direct edits to the route.
+
 - `motd` appears in the server list. Use up to two lines and 512 characters. Java supports § formatting.
 - `disconnectMessage` tells players when to retry. Use up to 512 characters. Both text fields allow newlines and reject other control characters.
+- `sleepingMOTD` and `startupMessage` override `motd` and `disconnectMessage` respectively when a join can request a wake. The same text limits apply. With Bedrock wake policy `Disabled`, players see the original messages. Gateway uses the route settings, so the text cannot confirm whether a controller has started the world.
+- `javaMaxPlayers` sets the capacity on Java 1.7+ server lists. Use a nonnegative integer. Online players stay at zero and capacity defaults to zero.
+- `javaIcon` supplies a 64×64 PNG as a single-line `data:image/png;base64,...` URI (up to 24,598 characters including the prefix). The CRD checks the header and length. Gateway omits images it cannot decode. Legacy pings only use the message.
+- Set `bedrockVersion` (dotted numbers, up to 32 characters) and `bedrockProtocol` (positive integer) together. Each replica prefers the last version pair it remembers for that route UID. Without either source, the version is empty and the protocol is zero.
 - `wakeOnJoin` defaults to false. A controller must act on [wake requests](status.md#counters).
 - `holdTimeout` enables [Java holds](hold.md) for a positive duration up to 10m.
+
+For example, use these settings under `spec` on a manually managed route with a wake controller. Choose a version pair that matches your Bedrock backend. Ready backends answer with their own status.
+
+```yaml
+unavailable:
+  motd: "Survival is offline"
+  disconnectMessage: "Please try again later."
+  wakeOnJoin: true
+  sleepingMOTD: "Survival is sleeping. Join to start."
+  startupMessage: "Starting Survival. Please join again shortly."
+  javaMaxPlayers: 24
+  bedrockVersion: "26.60"
+  bedrockProtocol: 944
+```
 
 ## Listener attachment
 

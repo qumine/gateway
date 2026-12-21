@@ -173,6 +173,7 @@ type BackendRef struct {
 
 // UnavailableResponse is how the gateway answers while the backend is
 // unavailable.
+// +kubebuilder:validation:XValidation:rule=`has(self.bedrockVersion) == has(self.bedrockProtocol)`,message="set bedrockVersion and bedrockProtocol together"
 type UnavailableResponse struct {
 	// motd is shown in the multiplayer server list in place of the server's
 	// own message.
@@ -183,8 +184,39 @@ type UnavailableResponse struct {
 	// +optional
 	DisconnectMessage Message `json:"disconnectMessage,omitempty"`
 
+	// sleepingMOTD overrides motd while joins can request a wake.
+	// +optional
+	SleepingMOTD MOTD `json:"sleepingMOTD,omitempty"`
+
+	// startupMessage overrides disconnectMessage while joins can request a wake.
+	// +optional
+	StartupMessage Message `json:"startupMessage,omitempty"`
+
+	// javaIcon is a 64x64 PNG data URI for modern Java status. Invalid images are omitted.
+	// +optional
+	// +kubebuilder:validation:MaxLength=24598
+	// +kubebuilder:validation:Pattern="^data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABA[A-Za-z0-9+/]+={0,2}$"
+	JavaIcon string `json:"javaIcon,omitempty"`
+
+	// javaMaxPlayers is the capacity shown in modern Java status. Defaults to zero.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	JavaMaxPlayers int32 `json:"javaMaxPlayers,omitempty"`
+
+	// bedrockVersion and bedrockProtocol supply the game version and protocol
+	// until this replica has a status from the backend.
+	// +optional
+	// +kubebuilder:validation:MaxLength=32
+	// +kubebuilder:validation:Pattern="^[0-9]+([.][0-9]+)+$"
+	BedrockVersion string `json:"bedrockVersion,omitempty"`
+
+	// bedrockProtocol is the protocol number corresponding to bedrockVersion.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	BedrockProtocol int32 `json:"bedrockProtocol,omitempty"`
+
 	// wakeOnJoin makes the gateway increment status.wakeRequests when a
-	// player tries to join (never for status pings) and gets the unavailable
+	// player tries to join (never for Java status pings) and gets the unavailable
 	// response. Each replica counts at most once per route every 10 seconds.
 	// The gateway cannot verify who joins, so anyone who knows a hostname can
 	// wake its server, at the cost of one idle timeout of runtime; joins that

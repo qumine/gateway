@@ -1,9 +1,12 @@
 package routing
 
 import (
+	"bytes"
 	"cmp"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"image/png"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -350,12 +353,33 @@ func SameParent(a, b gwapiv1.ParentReference, routeNamespace string) bool {
 	return oka && okb && ga == gb && ptrValue(a.SectionName) == ptrValue(b.SectionName) && ptrValue(a.Port) == ptrValue(b.Port)
 }
 
+// Check the image once per snapshot, before exposing it to Java clients.
+func validJavaIcon(icon string) bool {
+	data, ok := strings.CutPrefix(icon, "data:image/png;base64,")
+	if !ok || len(data) > 24576 {
+		return false
+	}
+	raw, err := base64.StdEncoding.Strict().DecodeString(data)
+	if err != nil {
+		return false
+	}
+	cfg, err := png.DecodeConfig(bytes.NewReader(raw))
+	if err != nil || cfg.Width != 64 || cfg.Height != 64 {
+		return false
+	}
+	_, err = png.Decode(bytes.NewReader(raw))
+	return err == nil
+}
+
 func buildRoute(r *gatewayv1alpha1.MinecraftRoute, in Input, states map[types.NamespacedName]*gatewayState) (*RouteResult, *Binding) {
 	ref := RouteRef{Namespace: r.Namespace, Name: r.Name, UID: r.UID}
 	backend := resolveBackend(r, in, r.Spec.BackendRef.Port, false)
 	b := &Binding{
 		Route: ref, Backend: backend,
 		ProxyProtocol: r.Spec.ProxyProtocol, Unavailable: r.Spec.Unavailable.DeepCopy(), Drain: r.Spec.Drain,
+	}
+	if u := b.Unavailable; u != nil && u.JavaIcon != "" && !validJavaIcon(u.JavaIcon) {
+		u.JavaIcon = ""
 	}
 	if r.Spec.VoiceChatPort != 0 {
 		b.Voice = resolveBackend(r, in, r.Spec.VoiceChatPort, true)
