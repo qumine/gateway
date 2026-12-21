@@ -52,7 +52,7 @@
   {{- fail "Metrics and health probes must use different ports" -}}
 {{- end -}}
 {{- range $flag, $port := $ports -}}
-  {{- if or (eq $port (int $.Values.gateway.javaPort)) (and $.Values.bedrock.enabled (eq $port 19132)) -}}
+  {{- if or (eq $port (int $.Values.gateway.javaPort)) (and $.Values.bedrock.enabled (eq $port (int $.Values.bedrock.port))) -}}
     {{- fail (printf "--%s collides with a public game port (%d)" $flag $port) -}}
   {{- end -}}
 {{- end -}}
@@ -125,6 +125,9 @@ spec:
         {{- end }}
         - --bedrock-wake-policy={{ .Values.bedrock.wakePolicy }}
         - --bedrock-advertise-addresses={{ join "," .Values.bedrock.advertiseAddresses }}
+        {{- if ne (int .Values.bedrock.advertisePort) 0 }}
+        - --bedrock-advertise-port={{ .Values.bedrock.advertisePort }}
+        {{- end }}
         {{- end }}
         {{- if and .Values.bedrock.enabled .Values.bedrock.tlsSecretName }}
         - --bedrock-tls-dir=/etc/qumine/bedrock-tls
@@ -160,10 +163,10 @@ spec:
           protocol: TCP
         {{- if .Values.bedrock.enabled }}
         - name: bedrock
-          containerPort: 19132
+          containerPort: {{ .Values.bedrock.port }}
           protocol: TCP
         - name: bedrock-rtc
-          containerPort: 19132
+          containerPort: {{ .Values.bedrock.port }}
           protocol: UDP
         {{- end }}
         {{- if $metrics }}

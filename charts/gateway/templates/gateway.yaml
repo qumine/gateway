@@ -1,6 +1,15 @@
 {{- if and .Values.bedrock.enabled (or (ne (int .Values.replicaCount) 1) (empty .Values.bedrock.advertiseAddresses)) }}
 {{- fail "Bedrock requires replicaCount=1 and bedrock.advertiseAddresses" }}
 {{- end }}
+{{- if .Values.bedrock.enabled }}
+{{- $port := int .Values.bedrock.port }}
+{{- if or (not (regexMatch "^[1-9][0-9]{3,4}$" (toString .Values.bedrock.port))) (lt $port 1024) (gt $port 65535) (eq $port (int .Values.gateway.javaPort)) }}
+{{- fail "Choose a distinct bedrock.port from 1024 through 65535" }}
+{{- end }}
+{{- if or (not (regexMatch "^(0|[1-9][0-9]{0,4})$" (toString .Values.bedrock.advertisePort))) (gt (int .Values.bedrock.advertisePort) 65535) }}
+{{- fail "bedrock.advertisePort must be 0 (listener port) or 1 through 65535" }}
+{{- end }}
+{{- end }}
 {{- if .Values.gateway.createClass }}
 apiVersion: gateway.networking.k8s.io/v1
 kind: GatewayClass
@@ -27,7 +36,7 @@ spec:
       - group: gateway.qumine.io
         kind: MinecraftRoute
   {{- if .Values.voiceChat.enabled }}
-  {{- if or (lt (int .Values.voiceChat.port) 1024) (gt (int .Values.voiceChat.port) 65535) (eq (int .Values.voiceChat.port) (int .Values.gateway.javaPort)) (and .Values.bedrock.enabled (eq (int .Values.voiceChat.port) 19132)) }}
+  {{- if or (lt (int .Values.voiceChat.port) 1024) (gt (int .Values.voiceChat.port) 65535) (eq (int .Values.voiceChat.port) (int .Values.gateway.javaPort)) (and .Values.bedrock.enabled (eq (int .Values.voiceChat.port) (int .Values.bedrock.port))) }}
   {{- fail "Choose a distinct voiceChat.port from 1024 through 65535" }}
   {{- end }}
   - name: voice
@@ -42,7 +51,7 @@ spec:
   {{- if .Values.bedrock.enabled }}
   - name: bedrock
     protocol: gateway.qumine.io/Bedrock
-    port: 19132
+    port: {{ .Values.bedrock.port }}
     allowedRoutes:
       namespaces: {{- toYaml .Values.gateway.allowedNamespaces | nindent 8 }}
       kinds:

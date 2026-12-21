@@ -88,6 +88,7 @@ type Options struct {
 	// are not accepted. BedrockMaxSessions bounds the replica's Bedrock
 	// relay sessions.
 	BedrockAdvertiseAddresses []netip.Addr
+	BedrockAdvertisePort      int // Public UDP port in SDP. Zero follows each listener.
 	BedrockMaxSessions        int
 	BedrockWakePolicy         string
 
@@ -175,6 +176,9 @@ func (o *Options) Validate() (*types.NamespacedName, error) {
 	case "", dataplane.OnJoin, dataplane.OnDiscovery, dataplane.Disabled:
 	default:
 		return nil, errors.New("bedrock-wake-policy must be OnJoin, OnDiscovery or Disabled")
+	}
+	if o.BedrockAdvertisePort < 0 || o.BedrockAdvertisePort > 65535 {
+		return nil, errors.New("bedrock-advertise-port must be 0 (listener port) or 1 through 65535")
 	}
 	if o.BedrockMaxSessions <= 0 {
 		return nil, fmt.Errorf("the Bedrock session limit (%d) must be positive", o.BedrockMaxSessions)
@@ -332,7 +336,8 @@ func New(cfg *rest.Config, o Options, log *slog.Logger) (*Gateway, error) {
 		},
 		Bedrock: dataplane.BedrockOptions{
 			TLSConfig:  signaling,
-			WakePolicy: o.BedrockWakePolicy, AdvertiseAddresses: advertise, RequestTimeout: o.HandshakeTimeout, DialTimeout: o.DialTimeout,
+			WakePolicy: o.BedrockWakePolicy, AdvertiseAddresses: advertise, AdvertisePort: uint16(o.BedrockAdvertisePort),
+			RequestTimeout: o.HandshakeTimeout, DialTimeout: o.DialTimeout,
 			MaxSessions: o.BedrockMaxSessions, CountDelay: o.CountDelay, Dial: o.Dial, Hooks: g.counters,
 			Log: log.With("logger", "bedrock"),
 		},
