@@ -4,21 +4,25 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
-### Bedrock networking
-
-- [Configure the Bedrock listener port and advertise a separate public UDP port](docs/helm.md#bedrock-and-upgrades) in SDP answers for external port forwarding. Both still default to 19132 in Helm.
+## 0.3.0 — 2026-12-21
 
 ### Added
 
-- Customize [unavailable responses](docs/routes.md#unavailable-response) with a Java server icon and capacity, sleeping and startup text for wake-enabled joins, and a Bedrock version and protocol before the first live status. Upgrade the MinecraftRoute CRD before setting these fields.
+- Customize [unavailable responses](docs/routes.md#unavailable-response) with a Java server icon and capacity, sleeping and startup text for wake-enabled joins, and a Bedrock version and protocol before the first live status.
 - [Monitor backend TCP dials, Java handshake results by intent and route acknowledgement time](docs/monitoring.md) with an importable Grafana dashboard and example Prometheus alerts.
 - [Accept PROXY v2 from trusted TCP proxies](docs/helm.md#incoming-proxy-v2) on Java listeners. This opt-in setting preserves player addresses for hold limits and backend PROXY v2 headers.
+- [Configure the Bedrock listener port and advertise a separate public UDP port](docs/helm.md#bedrock-and-upgrades) for external port forwarding. By default, Helm uses 19132 for both.
 
 ### Fixed
 
 - Each replica now [reports activity](docs/status.md#counters) as soon as its first session counts, so a busy world no longer appears idle until the next reporting interval.
+- When one replica can renew its Lease but cannot write route counters, peers in the same Gateway scope now [report its counted sessions](docs/status.md#counters). This requires a working Lease watch and a peer that can write status.
 
-- When one replica can renew its Lease but cannot write route counters, peers in the same Gateway scope now [report its counted sessions](docs/status.md#counters) so occupied worlds keep showing activity.
+### Upgrade notes
+
+- [Apply the MinecraftRoute CRD before upgrading Gateway](docs/upgrades.md). Helm skips existing CRDs on upgrade. Existing routes need no edits. Use the new display fields on manually managed routes. Configure Operator-managed world messages through the Operator.
+- Incoming PROXY v2 is disabled by default. Enabling it requires a header from a trusted peer on every Java connection, including health checks that use the game protocol. Use a separate Gateway deployment for direct Java clients and plain port forwards.
+- Bedrock still requires one replica. If you override the advertised UDP port, configure external forwarding to the listener separately.
 
 ## 0.2.0 — 2026-12-21
 
