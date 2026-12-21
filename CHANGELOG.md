@@ -4,14 +4,29 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
-- Limit pending Java handshakes and backend dials to 1,024 per replica by default. [Configure optional hold limits](docs/helm.md) per route or peer IP and [monitor refusals](docs/monitoring.md).
-- Java players waiting for the same route and endpoints now share readiness checks on each replica, reducing connection attempts during startup.
-- Linux images now use Chainguard Static and its CA bundle. They still run as `65532:65532`. Custom deployments should use absolute paths for mounted files because the working directory is now `/`. If your kubeconfig relies on system trust, check that the new bundle trusts your API server or specify the cluster CA explicitly.
-- Pending Bedrock joins can no longer start media sessions after a route drains, changes ownership or loses its ready endpoint pair. Java and Bedrock sockets ignore routes for a different listener protocol when a port is reused.
-- Browse guides, operations, reference and project pages separately. [Helm values](https://gateway.qumine.io/docs/values/) now include types, examples and limits. The [voice guide](docs/voice.md) preserves the local quickstart route.
-- MinecraftRoute parents report [backend availability](docs/status.md#backend-availability) independently for Java, Bedrock and voice. Update the CRD for the new kubectl columns. Continue to wait for `Programmed` when draining.
-- Stable releases include grouped notes and a short Discord announcement.
+## 0.2.0 — 2026-12-21
+
+### Added
+
 - [Explain a Java or Bedrock hostname](docs/reference.md#explain-a-hostname) with `gateway explain HOST`. Check routing, endpoint readiness and drain acknowledgement without joining or waking a world.
+- MinecraftRoute parents report [backend availability](docs/status.md#backend-availability) independently for Java, Bedrock and voice. Continue to wait for `Programmed` at the current generation when draining.
+- [Configure optional Java hold limits](docs/helm.md) per route or peer IP and [monitor refusals](docs/monitoring.md). Both limits are disabled by default.
+
+### Performance and fixes
+
+- Java players waiting for the same route and endpoints now share readiness checks on each replica, reducing connection attempts during startup.
+- Pending Bedrock joins can no longer start media sessions after a route drains, changes ownership or loses its ready endpoint pair. Java and Bedrock sockets ignore routes for a different listener protocol when a port is reused.
+
+### Upgrade notes
+
+- [Apply the MinecraftRoute CRD before upgrading Gateway](docs/upgrades.md) to get the Java, Bedrock and Voice columns in `kubectl get mcroute`. Helm skips existing CRDs on upgrade. The route schema is unchanged.
+- Each replica now allows 1,024 pending Java handshakes and backend dials by default, including shared readiness probes. At capacity, new connections close before routing. Size `--max-pending-connections` for peak concurrent joins. Established sessions and admitted holds release their pending slots.
+- Linux images now use Chainguard Static and its CA bundle. They still run as `65532:65532`. Custom deployments should use absolute paths for mounted files because the working directory is now `/`. If your kubeconfig relies on system trust, check that the new bundle trusts your API server or specify the cluster CA explicitly.
+
+### Documentation and distribution
+
+- Browse guides, operations, reference and project pages separately. [Helm values](https://gateway.qumine.io/docs/values/) now include types, examples and limits. The [voice guide](docs/voice.md) preserves the local quickstart route.
+- Stable releases include grouped notes and a short Discord announcement.
 
 ## 0.1.0 — 2026-12-20
 
