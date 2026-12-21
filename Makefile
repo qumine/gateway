@@ -104,9 +104,15 @@ verify-release-files:
 
 verify-snapshot: verify-release-files
 	@set -eu; version=$$(jq -er .version dist/metadata.json); \
+		native=$$(docker version --format '{{.Server.Arch}}'); \
 		for arch in amd64 arm64; do \
 			image="ghcr.io/qumine/gateway:$$version-$$arch"; \
-			test "$$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$$image")" = "linux/$$arch"; \
+			test "$$(docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Config.User}}' "$$image")" = "linux/$$arch 65532:65532"; \
+			if [ "$$arch" = "$$native" ]; then \
+				actual=$$(docker run --rm --pull=never --network=none --read-only --cap-drop=ALL \
+					--security-opt=no-new-privileges "$$image" --version); \
+				test "$$actual" = "$$version"; \
+			fi; \
 		done
 
 HELM ?= helm

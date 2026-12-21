@@ -84,6 +84,8 @@ Every push to `main` builds the development image `ghcr.io/qumine/gateway:main` 
 
 For a disposable test of the newest stable release, you can set `--set image.tag=latest --set image.pullPolicy=Always`. Kubernetes checks this tag at container startup. A change in the registry alone does not restart existing Pods.
 
+The image runs as `65532:65532` and contains only `/gateway` and the CA bundle. The chart uses a read-only root filesystem and drops all Linux capabilities. Use absolute paths for custom mounts. The image has no shell or time zone database.
+
 ## Registry access
 
 The quickstart uses the OCI chart and image from the same release. Public packages need no login. For private packages, [sign Helm in to ghcr.io](https://helm.sh/docs/topics/registries/) and ensure your cluster can pull the image separately. A Helm login applies to your workstation only.
