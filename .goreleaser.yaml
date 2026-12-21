@@ -109,3 +109,4 @@ release:
   extra_files:
     - glob: bin/release/qumine-*.yaml
     - glob: bin/qumine-gateway-*.tgz
+    - glob: dist/digests.txt

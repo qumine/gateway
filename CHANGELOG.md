@@ -7,6 +7,7 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 ### Added
 
 - Run `qumine-gateway explain HOST` on Linux, macOS or Windows, including as a [kubectl plugin](docs/releases.md#install-the-diagnostics-cli). Release archives include SHA-256 checksums and signed build provenance.
+- Release drafts now include an attested `digests.txt` for both Gateway image tags so maintainers can [resume publication](docs/maintainers/publishing.md#resume-an-interrupted-publication) with the original artifacts.
 
 ## 0.3.1 — 2026-12-21
 
