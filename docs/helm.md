@@ -84,7 +84,9 @@ Every push to `main` builds the development image `ghcr.io/qumine/gateway:main` 
 
 For a disposable test of the newest stable release, you can set `--set image.tag=latest --set image.pullPolicy=Always`. Kubernetes checks this tag at container startup. A change in the registry alone does not restart existing Pods.
 
-The image runs as `65532:65532` and contains only `/gateway` and the CA bundle. The chart uses a read-only root filesystem and drops all Linux capabilities. Use absolute paths for custom mounts. The image has no shell or time zone database.
+The image runs `/gateway` as `65532:65532` on Chainguard Static. The chart uses a read-only root filesystem and drops all Linux capabilities. Use absolute paths for custom mounts. The image has no shell or time zone database.
+
+The chart uses the cluster CA mounted with the Pod's service account. If you supply a custom kubeconfig that relies on system trust, check that Chainguard's CA bundle trusts the API server or specify the cluster CA in the kubeconfig.
 
 ## Registry access
 

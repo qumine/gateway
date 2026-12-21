@@ -1,10 +1,10 @@
-# The trust bundle is architecture independent. Share it across both targets.
-FROM --platform=$BUILDPLATFORM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab AS certs
-
-FROM scratch
-LABEL org.opencontainers.image.source="https://github.com/qumine/gateway"
-ENV HOME=/home/nonroot SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
-COPY --link --from=certs --chmod=0444 /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+FROM cgr.dev/chainguard/static:latest@sha256:9616212efb30553fb3426d2ce6dc82ff0c0199b209052683a76401331b654b80
+LABEL org.opencontainers.image.title="QuMine Gateway" \
+      org.opencontainers.image.source="https://github.com/qumine/gateway" \
+      org.opencontainers.image.url="https://gateway.qumine.io/" \
+      org.opencontainers.image.vendor="QuMine" \
+      org.opencontainers.image.authors="QuMine contributors"
+ENV HOME=/home/nonroot
 
 # Make and GoReleaser both stage static binaries at <os>/<arch>/gateway.
 ARG TARGETPLATFORM

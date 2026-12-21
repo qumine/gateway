@@ -4,7 +4,7 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
-- Linux images now contain only the static gateway and CA bundle. They still run as `65532:65532`. Custom deployments should use absolute paths for mounted files because the working directory is now `/`.
+- Linux images now use Chainguard Static and its CA bundle. They still run as `65532:65532`. Custom deployments should use absolute paths for mounted files because the working directory is now `/`. If your kubeconfig relies on system trust, check that the new bundle trusts your API server or specify the cluster CA explicitly.
 - The README and Helm chart use the new rendered portal logo. A compact version appears in the documentation header and browser tab.
 - Stable releases now send a short summary to the QuMine Discord releases channel.
 - GitHub release notes group changes by impact, put breaking changes first and link to upgrade guidance and the full comparison.
