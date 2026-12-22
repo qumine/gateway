@@ -80,9 +80,7 @@ func (l *sessionLimits) release(ip netip.Addr) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.total--
-	if l.byIP[ip]--; l.byIP[ip] <= 0 {
-		delete(l.byIP, ip)
-	}
+	decrement(l.byIP, ip)
 }
 
 // pending is a join the backend answered, waiting for the client's first

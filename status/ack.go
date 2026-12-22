@@ -127,9 +127,6 @@ func (a *ackState) forgetRoute(uid types.UID) {
 func (a *ackState) generation(r *gatewayv1alpha1.MinecraftRoute) (genObservation, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if obs, ok := a.gens[r.UID]; ok && obs.generation == r.Generation {
-		return obs, true
-	}
 	a.observeRouteLocked(r)
 	obs, ok := a.gens[r.UID]
 	return obs, ok && obs.generation == r.Generation

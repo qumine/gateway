@@ -33,13 +33,12 @@ const (
 	Legacy16                       // "FE 01 FA" and MC|PingHost with the protocol and hostname (1.6)
 )
 
-// LegacyPing keeps the requested port separate from the client-supplied hostname.
+// LegacyPing is what the gateway reads from a legacy server list ping.
 type LegacyPing struct {
 	Format LegacyFormat
 	// Set for Legacy16 only.
 	ProtocolVersion byte
 	Hostname        string
-	Port            int32
 }
 
 // MaxLegacyPing is the 1.6 form with a 255-character hostname.
@@ -68,7 +67,8 @@ func ParseLegacyPing(b []byte) (p LegacyPing, complete bool, err error) {
 	if b[2] != 0xFA {
 		return p, true, nil
 	}
-	// FA <u16 channel length> <channel UTF-16BE> <u16 data length> <data>
+	// FA <u16 channel length> <channel UTF-16BE> <u16 data length>
+	// <u8 protocol> <u16 hostname length> <hostname UTF-16BE> <u32 port>
 	rest := b[3:]
 	need := func(n int) bool { return len(rest) >= n }
 	if !need(2) {
@@ -105,7 +105,6 @@ func ParseLegacyPing(b []byte) (p LegacyPing, complete bool, err error) {
 		Format:          Legacy16,
 		ProtocolVersion: proto,
 		Hostname:        decodeUTF16(rest[3 : 3+2*hostLen]),
-		Port:            int32(binary.BigEndian.Uint32(rest[3+2*hostLen:])),
 	}, true, nil
 }
 

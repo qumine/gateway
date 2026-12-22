@@ -109,14 +109,6 @@ func (r protocolRouter) Route(port int32, host string) (*routing.Binding, bool) 
 	return s.Lookup(port, host), true
 }
 
-// Route looks a host up, or reports false while not Serving.
-func (d *Dataplane) Route(port int32, host string) (*routing.Binding, bool) {
-	if !d.Serving() {
-		return nil, false
-	}
-	return d.snapshot.Load().Lookup(port, host), true
-}
-
 // Binds reports, per port of the snapshot with a known result, nil while its
 // socket is open and else why its bind failed. While this replica does not
 // serve, ports keep their last result: a lapse says nothing about the other
@@ -394,7 +386,7 @@ func retryRead(log *slog.Logger, protocol string, port int32, delay time.Duratio
 }
 
 // accept serves the connections ln accepts until it is closed. Each ends
-// when ServeConn returns, or when hard ends.
+// when serveConn returns, or when hard ends.
 func (d *Dataplane) accept(rs *run, ln net.Listener, port int32) {
 	var backoff time.Duration
 	for {

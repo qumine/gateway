@@ -565,7 +565,7 @@ func TestElectorRestartsLead(t *testing.T) {
 		t.Run(fmt.Sprintf("disabled=%v", disabled), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				var calls atomic.Int32
-				e := &Elector{Clientset: k8sfake.NewClientset(), Namespace: "qumine-system", Name: "qumine-gateway-x",
+				e := &Elector{Leases: k8sfake.NewClientset().CoordinationV1(), Namespace: "qumine-system", Name: "qumine-gateway-x",
 					Identity: "pod-a", LeaseDuration: 15 * time.Second, RenewDeadline: 10 * time.Second,
 					RetryPeriod: 2 * time.Second, Disabled: disabled, Log: slog.New(slog.DiscardHandler),
 					Lead: func(ctx context.Context) {
@@ -956,11 +956,11 @@ func TestConditionsAndConflicts(t *testing.T) {
 		metav1.ConditionFalse, "NoMatchingParent")
 
 	// The data plane agrees: the shared hostname goes to the oldest route.
-	if b, ok := dp.Route(port, shared); !ok || b == nil || b.Route.Name != older.Name {
+	if b := dp.Snapshot().Lookup(port, shared); b == nil || b.Route.Name != older.Name {
 		t.Errorf("the shared hostname routes to %+v, want the older route", b)
 	}
 
-	if b, ok := dp.Route(port, "own.example.com"); !ok || b == nil || b.Route.Name != newer.Name {
+	if b := dp.Snapshot().Lookup(port, "own.example.com"); b == nil || b.Route.Name != newer.Name {
 		t.Errorf("the uncontested hostname routes to %+v, want the newer route", b)
 	}
 

@@ -25,32 +25,23 @@ func hostnameMatches(pattern, host string) bool {
 // empty listener hostname matches everything.
 func intersectHostnames(listener, route string) (string, bool) {
 	switch {
-	case listener == "":
+	case listener == "" || listener == route:
 		return route, true
-	case listener == route:
-		return route, true
-	case !isWildcard(listener) && !isWildcard(route):
-		return "", false
-	case isWildcard(listener) && !isWildcard(route):
-		return only(route, hostnameMatches(listener, route))
-	case !isWildcard(listener) && isWildcard(route):
-		return only(listener, hostnameMatches(route, listener))
-	}
+	case !isWildcard(route):
+		if hostnameMatches(listener, route) {
+			return route, true
+		}
+	case !isWildcard(listener):
+		if hostnameMatches(route, listener) {
+			return listener, true
+		}
 	// Two wildcards: the more specific one, if it lies within the other.
-	if hostnameMatches(listener, wildcardSuffix(route)) {
+	case hostnameMatches(listener, wildcardSuffix(route)):
 		return route, true
-	}
-	if hostnameMatches(route, wildcardSuffix(listener)) {
+	case hostnameMatches(route, wildcardSuffix(listener)):
 		return listener, true
 	}
 	return "", false
-}
-
-func only(h string, ok bool) (string, bool) {
-	if !ok {
-		return "", false
-	}
-	return h, true
 }
 
 // hostnameSpecificity orders listener hostnames for matching: exact hostnames

@@ -27,8 +27,9 @@ type Router interface {
 
 // Hooks receives the events the control plane counts.
 type Hooks interface {
-	// WakeRequested is called for a join that got the unavailable response
-	// of a route with unavailable.wakeOnJoin.
+	// WakeRequested is called for a join to an unavailable route with
+	// unavailable.wakeOnJoin, and for a Bedrock status request when its
+	// wake policy is OnDiscovery.
 	WakeRequested(route routing.RouteRef)
 	// SessionCounted is called when a connection becomes a counted
 	// connection; release is called once when it closes.
@@ -103,15 +104,9 @@ func NewJava(router Router, opts JavaOptions) *Java {
 	}
 }
 
-// ServeConn serves one accepted connection, which the data plane closes
+// serveConn serves one admitted connection, which the data plane closes
 // when it returns. ctx ends when the data plane shuts down, and hard when the
 // connections still open must end.
-func (j *Java) ServeConn(ctx, hard context.Context, conn net.Conn, port int32) {
-	if p := j.admit(); p != nil {
-		p.serveConn(ctx, hard, conn, port)
-	}
-}
-
 func (j *pendingJava) serveConn(ctx, hard context.Context, conn net.Conn, port int32) {
 	defer j.release()
 	log := j.opts.Log

@@ -85,7 +85,7 @@ func build(opts Options, in Input, validIcon func(string) bool) *Snapshot {
 	for i := range in.Classes {
 		c := &in.Classes[i]
 		if c.Spec.ControllerName == opts.ControllerName {
-			s.Classes[c.Name] = &ClassResult{Name: c.Name, Generation: c.Generation}
+			s.Classes[c.Name] = &ClassResult{Generation: c.Generation}
 		}
 	}
 
@@ -188,7 +188,7 @@ func listenerStates(opts Options, g *gwapiv1.Gateway) []*listenerState {
 	var out []*listenerState
 	for i := range g.Spec.Listeners {
 		l := &g.Spec.Listeners[i]
-		ls := &listenerState{spec: l, res: &ListenerResult{Name: l.Name, Protocol: l.Protocol}}
+		ls := &listenerState{spec: l, res: &ListenerResult{Name: l.Name}}
 		ls.res.ResolvedRefs = Condition{true, string(gwapiv1.ListenerReasonResolvedRefs), ""}
 		ls.res.Conflicted = Condition{false, string(gwapiv1.ListenerReasonNoConflicts), ""}
 		ls.res.Accepted = Condition{true, string(gwapiv1.ListenerReasonAccepted), ""}
@@ -274,7 +274,7 @@ func assignPorts(gw types.NamespacedName, listeners []*listenerState, ports map[
 				continue
 			}
 			if ports[pk] == nil {
-				ports[pk] = &Port{Key: pk, Protocol: proto, Gateway: gw}
+				ports[pk] = &Port{Protocol: proto, Gateway: gw}
 			}
 			ls.table = newListenerTable(ls.spec.Name, h)
 			ls.res.Serving = true
@@ -300,7 +300,7 @@ func supportedKinds(l *gwapiv1.Listener) ([]gwapiv1.RouteGroupKind, Condition) {
 	var invalid []string
 	for _, k := range l.AllowedRoutes.Kinds {
 		if sameKind(k, RouteKind) {
-			out = append(out, gwapiv1.RouteGroupKind{Group: new(groupOf(k)), Kind: k.Kind})
+			out = append(out, RouteKind)
 		} else {
 			invalid = append(invalid, string(groupOf(k))+"/"+string(k.Kind))
 		}
@@ -477,13 +477,9 @@ func attach(r *gatewayv1alpha1.MinecraftRoute, hostnames []string, pref gwapiv1.
 			ls.res.AttachedRoutes++
 		}
 	}
-	switch {
-	case len(allowed) == 0 && missingPort != "":
+	if len(allowed) == 0 {
 		return Condition{false, string(gwapiv1.RouteReasonNotAllowedByListeners),
-			missingPort}, nil, nil
-	case len(allowed) == 0:
-		return Condition{false, string(gwapiv1.RouteReasonNotAllowedByListeners),
-			"no listener allows MinecraftRoutes from this namespace"}, nil, nil
+			cmp.Or(missingPort, "no listener allows MinecraftRoutes from this namespace")}, nil, nil
 	}
 
 	matched, claimed := false, false

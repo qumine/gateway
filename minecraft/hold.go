@@ -128,11 +128,6 @@ func ConfigKeepAlivePacket(id int64) []byte {
 	return Frame(packetConfigKeepAlive, binary.BigEndian.AppendUint64(nil, uint64(id)))
 }
 
-// ConfigTransferPacket transfers to a plain host without connection properties.
-func ConfigTransferPacket(p HoldProfile, host string, port int32) []byte {
-	return transferPacket(p, host, port, nil)
-}
-
 // TransferPacket returns the player to the same host and port. Decode
 // properties only for a hold. A malformed query must not prevent proxying
 // to a ready backend or be reflected in a disconnect message.
@@ -141,7 +136,7 @@ func (h Handshake) TransferPacket(p HoldProfile) ([]byte, error) {
 	addr, _, _ := strings.Cut(h.ServerAddress, "\x00")
 	_, query, _ := strings.Cut(addr, "?")
 	if !p.TransferProperties || query == "" {
-		return ConfigTransferPacket(p, host, port), nil
+		return transferPacket(p, host, port, nil), nil
 	}
 	// Match Minecraft's QueryProperties: form decoding, bare keys have
 	// empty values, and the last value wins for repeated keys.

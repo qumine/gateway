@@ -383,10 +383,10 @@ func TestActivity(t *testing.T) {
 			ref.NamespacedName: {Route: ref, ActivityInterval: 30 * time.Second}}}
 		start := time.Now()
 		a := replica(t, c)
-		a.Sync(nil, snap)
+		a.Sync(snap)
 		synctest.Sleep(10 * time.Second)
 		b := replica(t, c)
-		b.Sync(nil, snap)
+		b.Sync(snap)
 		want := func(report, active int64) {
 			t.Helper()
 			if got := status(t, c).Activity; got == nil || got.ReportSequence != report || got.ActiveSequence != active {
@@ -496,7 +496,7 @@ func TestActivityAfterTheListenerMoved(t *testing.T) {
 					return &routing.Snapshot{Bindings: map[types.NamespacedName]*routing.Binding{ref.NamespacedName: b}}
 				}
 				a := replica(t, cache)
-				a.Sync(nil, bound())
+				a.Sync(bound())
 				var release func()
 				if !tc.countedAfter {
 					release = a.SessionCounted(ref)
@@ -505,14 +505,14 @@ func TestActivityAfterTheListenerMoved(t *testing.T) {
 				if before == nil && status(t, c).Activity != nil {
 					t.Fatal("counting a session reported activity on a disabled route")
 				}
-				a.Sync(nil, &routing.Snapshot{})
+				a.Sync(&routing.Snapshot{})
 				if tc.update != nil {
 					tc.update(t, c)
 					next := &routing.Snapshot{}
 					if tc.rebind {
 						next = bound()
 					}
-					a.Sync(nil, next)
+					a.Sync(next)
 				}
 				synctest.Sleep(time.Second)
 				if tc.countedAfter {
@@ -570,7 +570,7 @@ func TestCountersStop(t *testing.T) {
 	go func() { _ = c.Start(ctx); close(done) }()
 	cancel()
 	<-done
-	c.Sync(nil, &routing.Snapshot{Bindings: map[types.NamespacedName]*routing.Binding{
+	c.Sync(&routing.Snapshot{Bindings: map[types.NamespacedName]*routing.Binding{
 		ref.NamespacedName: {Route: ref, ActivityInterval: time.Minute}}})
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -606,7 +606,7 @@ func TestSyncHoldsNoLockOnTheCache(t *testing.T) {
 		stopped := make(chan struct{})
 		go func() { _ = c.Start(ctx); close(stopped) }()
 		defer func() { cancel(); <-stopped }()
-		go c.Sync(nil, &routing.Snapshot{Bindings: map[types.NamespacedName]*routing.Binding{
+		go c.Sync(&routing.Snapshot{Bindings: map[types.NamespacedName]*routing.Binding{
 			ref.NamespacedName: {Route: ref, ActivityInterval: time.Minute}}})
 		synctest.Wait()
 		if !c.mu.TryLock() {

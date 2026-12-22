@@ -42,7 +42,7 @@ const (
 	maxCachedStatuses = 10000
 )
 
-// Defaults of the Bedrock options with flags.
+// Defaults of the Bedrock options.
 const (
 	DefaultBedrockMaxSessions = 10000
 	// DefaultBedrockMaxSessionsPerIP bounds the pending and established

@@ -382,8 +382,8 @@ func New(cfg *rest.Config, o Options, log *slog.Logger) (*Gateway, error) {
 
 func (g *Gateway) apply(next *routing.Snapshot) {
 	prev := g.dp.Apply(next)
-	g.counters.Sync(prev, next)
-	g.lease.SnapshotApplied(prev, next)
+	g.counters.Sync(next)
+	g.lease.SnapshotApplied(next)
 	g.writer.SnapshotApplied(prev, next)
 }
 
@@ -437,7 +437,7 @@ func (g *Gateway) Run(ctx context.Context) error {
 	election.cancel()
 	lease.stop()
 	control.wait()
-	g.counters.Sync(nil, nil)
+	g.counters.Sync(nil)
 	data.stop()
 	counters.stop()
 	election.wait()
@@ -524,10 +524,9 @@ func (g *Gateway) listen() ([]httpServer, error) {
 		probes.Handle(path, http.StripPrefix(path, h))
 		probes.Handle(path+"/", http.StripPrefix(path, h))
 	}
-	log := cmp.Or(g.log, slog.Default())
 	metrics := http.NewServeMux()
 	if g.opts.MetricsAddress != "0" {
-		metrics.Handle("/metrics", g.metricsHandler(log))
+		metrics.Handle("/metrics", g.metricsHandler())
 	}
 
 	var out []httpServer
@@ -549,7 +548,7 @@ func (g *Gateway) listen() ([]httpServer, error) {
 			return nil, fmt.Errorf("listening for %s: %w", s.name, err)
 		}
 		out = append(out, httpServer{ln: ln, srv: &http.Server{Handler: s.handler, MaxHeaderBytes: 1 << 20,
-			ErrorLog:    slog.NewLogLogger(log.With("logger", s.name).Handler(), slog.LevelWarn),
+			ErrorLog:    slog.NewLogLogger(g.log.With("logger", s.name).Handler(), slog.LevelWarn),
 			IdleTimeout: 90 * time.Second, ReadHeaderTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second}})
 	}
 	return out, nil
@@ -557,7 +556,7 @@ func (g *Gateway) listen() ([]httpServer, error) {
 
 // Keep replica state local to this HTTP endpoint. The process-wide
 // registry also backs embedders that run multiple Gateway instances.
-func (g *Gateway) metricsHandler(log *slog.Logger) http.Handler {
+func (g *Gateway) metricsHandler() http.Handler {
 	state := prometheus.NewRegistry()
 	state.MustRegister(
 		g.writer,
@@ -585,7 +584,7 @@ func (g *Gateway) metricsHandler(log *slog.Logger) http.Handler {
 	)
 	return promhttp.HandlerFor(prometheus.Gatherers{ctrlmetrics.Registry, state}, promhttp.HandlerOpts{
 		ErrorHandling:       promhttp.HTTPErrorOnError,
-		ErrorLog:            slog.NewLogLogger(log.With("logger", "metrics").Handler(), slog.LevelError),
+		ErrorLog:            slog.NewLogLogger(g.log.With("logger", "metrics").Handler(), slog.LevelError),
 		MaxRequestsInFlight: 8,
 		Timeout:             10 * time.Second,
 	})

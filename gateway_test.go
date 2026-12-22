@@ -636,7 +636,7 @@ func (failingCache) WaitForCacheSync(ctx context.Context) bool { <-ctx.Done(); r
 
 func TestCacheStartupFailure(t *testing.T) {
 	failure := errors.New("cannot start cache")
-	g := &Gateway{opts: Options{MetricsAddress: "127.0.0.1:0"}, cache: failingCache{failure: failure}, dp: dataplane.New(dataplane.Options{})}
+	g := &Gateway{log: slog.New(slog.DiscardHandler), opts: Options{MetricsAddress: "127.0.0.1:0"}, cache: failingCache{failure: failure}, dp: dataplane.New(dataplane.Options{})}
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	if err := g.Run(ctx); !errors.Is(err, failure) {
@@ -645,7 +645,7 @@ func TestCacheStartupFailure(t *testing.T) {
 }
 
 func TestGatewayScrape(t *testing.T) {
-	g := &Gateway{writer: &status.Writer{}, opts: Options{MetricsAddress: "127.0.0.1:0"}, dp: dataplane.New(dataplane.Options{})}
+	g := &Gateway{log: slog.New(slog.DiscardHandler), writer: &status.Writer{}, opts: Options{MetricsAddress: "127.0.0.1:0"}, dp: dataplane.New(dataplane.Options{})}
 	servers, err := g.listen()
 	if err != nil {
 		t.Fatal(err)

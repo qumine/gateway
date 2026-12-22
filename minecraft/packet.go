@@ -20,8 +20,8 @@ var (
 
 const maxVarIntLen = 5
 
-// ReadVarInt reads a VarInt and returns it with its encoded length.
-func ReadVarInt(r io.ByteReader) (int32, int, error) {
+// ReadVarInt reads one VarInt and nothing after it.
+func ReadVarInt(r io.ByteReader) (int32, error) {
 	var v uint32
 	for i := range maxVarIntLen {
 		b, err := r.ReadByte()
@@ -29,14 +29,14 @@ func ReadVarInt(r io.ByteReader) (int32, int, error) {
 			if i > 0 && errors.Is(err, io.EOF) {
 				err = io.ErrUnexpectedEOF
 			}
-			return 0, i, err
+			return 0, err
 		}
 		v |= uint32(b&0x7f) << (7 * i)
 		if b&0x80 == 0 {
-			return int32(v), i + 1, nil
+			return int32(v), nil
 		}
 	}
-	return 0, maxVarIntLen, errVarIntTooLong
+	return 0, errVarIntTooLong
 }
 
 // AppendVarInt uses Minecraft's two's-complement encoding. Negative values occupy five bytes.
@@ -159,7 +159,7 @@ func (p *packetReader) ReadByte() (byte, error) {
 }
 
 func (p *packetReader) varInt() (int32, error) {
-	v, _, err := ReadVarInt(p)
+	v, err := ReadVarInt(p)
 	if err != nil {
 		return 0, fmt.Errorf("%w: %w", errMalformed, err)
 	}
