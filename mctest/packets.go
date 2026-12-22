@@ -21,11 +21,10 @@ func Handshake(host string, protocol int32, intent minecraft.Intent) []byte {
 }
 
 func handshake(host string, port uint16, protocol int32, intent minecraft.Intent) []byte {
-	p := minecraft.AppendVarInt([]byte{0x00}, protocol)
+	p := minecraft.AppendVarInt(nil, protocol)
 	p = minecraft.AppendString(p, host)
 	p = binary.BigEndian.AppendUint16(p, port)
-	p = minecraft.AppendVarInt(p, int32(intent))
-	return append(minecraft.AppendVarInt(nil, int32(len(p))), p...)
+	return minecraft.Frame(0x00, minecraft.AppendVarInt(p, int32(intent)))
 }
 
 // LoginStart is a Login Start in the 1.20.2+ layout: name and UUID.
@@ -72,7 +71,7 @@ func LegacyPing16(protocol byte, host string, port int32) []byte {
 // left over.
 
 func readString(r *bytes.Reader) (string, error) {
-	n, _, err := minecraft.ReadVarInt(r)
+	n, err := minecraft.ReadVarInt(r)
 	if err != nil {
 		return "", err
 	}
@@ -88,7 +87,7 @@ func readString(r *bytes.Reader) (string, error) {
 // client's protocol version.
 func checkLoginFinished(p minecraft.HoldProfile, payload []byte) error {
 	r := bytes.NewReader(payload)
-	if id, _, err := minecraft.ReadVarInt(r); err != nil || id != 0x02 {
+	if id, err := minecraft.ReadVarInt(r); err != nil || id != 0x02 {
 		return errors.New("not a Login Success")
 	}
 	if r.Len() < 16 {
@@ -98,7 +97,7 @@ func checkLoginFinished(p minecraft.HoldProfile, payload []byte) error {
 	if _, err := readString(r); err != nil {
 		return fmt.Errorf("name: %w", err)
 	}
-	if n, _, err := minecraft.ReadVarInt(r); err != nil || n != 0 {
+	if n, err := minecraft.ReadVarInt(r); err != nil || n != 0 {
 		return errors.New("properties")
 	}
 	want := 0
@@ -122,18 +121,18 @@ func checkLoginFinished(p minecraft.HoldProfile, payload []byte) error {
 
 func (res *HeldJoin) readTransfer(p minecraft.HoldProfile, payload []byte) error {
 	r := bytes.NewReader(payload)
-	if id, _, err := minecraft.ReadVarInt(r); err != nil || id != p.Transfer {
+	if id, err := minecraft.ReadVarInt(r); err != nil || id != p.Transfer {
 		return fmt.Errorf("packet 0x%02x is not a Transfer", payload[0])
 	}
 	var err error
 	if res.Host, err = readString(r); err != nil {
 		return err
 	}
-	if res.Port, _, err = minecraft.ReadVarInt(r); err != nil {
+	if res.Port, err = minecraft.ReadVarInt(r); err != nil {
 		return err
 	}
 	if p.TransferProperties {
-		n, _, err := minecraft.ReadVarInt(r)
+		n, err := minecraft.ReadVarInt(r)
 		if err != nil || n < 0 || int(n) > r.Len()/2 {
 			return errors.New("invalid property count")
 		}

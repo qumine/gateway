@@ -61,7 +61,7 @@ func gateway(t *testing.T, worlds ...*backend) (*dataplane.Dataplane, netip.Addr
 	dp := dataplane.New(dataplane.Options{BindAddress: "127.0.0.1", Log: slog.Default()})
 	ap := port(t)
 	p := int32(ap.Port())
-	s := &routing.Snapshot{Ports: map[int32]*routing.Port{p: {Key: p, Protocol: g.ListenerProtocolVoice}}, Bindings: map[types.NamespacedName]*routing.Binding{}}
+	s := &routing.Snapshot{Ports: map[int32]*routing.Port{p: {Protocol: g.ListenerProtocolVoice}}, Bindings: map[types.NamespacedName]*routing.Binding{}}
 	for i, b := range worlds {
 		name := types.NamespacedName{Namespace: "fixture", Name: fmt.Sprint("world", i)}
 		ep := &routing.Backend{Resolved: true, Endpoints: []netip.AddrPort{b.ap}, Media: []netip.AddrPort{b.ap}}

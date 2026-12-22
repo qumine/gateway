@@ -161,20 +161,19 @@ func (t *Watcher) watch(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("watching %T: %w", w.obj, err)
 		}
-		filter, changed := w.filter, w.changed
 		_, err = inf.AddEventHandler(toolscache.ResourceEventHandlerFuncs{
 			AddFunc: func(o any) {
-				if obj, ok := o.(client.Object); ok && filter(obj) {
+				if obj, ok := o.(client.Object); ok && w.filter(obj) {
 					t.trigger()
 				}
 			},
 			UpdateFunc: func(oldObj, newObj any) {
 				o, ok1 := oldObj.(client.Object)
 				n, ok2 := newObj.(client.Object)
-				if !ok1 || !ok2 || (changed != nil && !changed(o, n)) {
+				if !ok1 || !ok2 || (w.changed != nil && !w.changed(o, n)) {
 					return
 				}
-				if filter(n) || filter(o) {
+				if w.filter(n) || w.filter(o) {
 					t.trigger()
 				}
 			},
@@ -182,7 +181,7 @@ func (t *Watcher) watch(ctx context.Context) error {
 				if d, ok := o.(toolscache.DeletedFinalStateUnknown); ok {
 					o = d.Obj
 				}
-				if obj, ok := o.(client.Object); !ok || filter(obj) {
+				if obj, ok := o.(client.Object); !ok || w.filter(obj) {
 					t.trigger()
 				}
 			},

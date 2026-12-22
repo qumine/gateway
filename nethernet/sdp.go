@@ -30,11 +30,6 @@ var (
 	ErrNoUfrag = errors.New("nethernet: SDP answer without a=ice-ufrag")
 )
 
-var (
-	crlf = []byte("\r\n")
-	lf   = []byte("\n")
-)
-
 // Validate before rewriting so even discarded candidate lines respect
 // the limits. bytes.Lines keeps the original terminators for forwarding.
 func validateLines(sdp []byte) error {
@@ -136,7 +131,6 @@ func RewriteAnswer(answer []byte, addrs []netip.Addr, port uint16) (ufrag string
 		return "", nil, err
 	}
 
-	eol := crlf
 	sections := 0
 	for raw := range bytes.Lines(answer) {
 		text := lineText(raw)
@@ -153,9 +147,6 @@ func RewriteAnswer(answer []byte, addrs []netip.Addr, port uint16) (ufrag string
 			ufrag = string(value)
 		}
 	}
-	if i := bytes.IndexByte(answer, '\n'); i >= 0 && (i == 0 || answer[i-1] != '\r') {
-		eol = lf
-	}
 	if ufrag == "" {
 		return "", nil, ErrNoUfrag
 	}
@@ -163,6 +154,10 @@ func RewriteAnswer(answer []byte, addrs []netip.Addr, port uint16) (ufrag string
 		return "", nil, fmt.Errorf("%w: no media section", ErrSDPInvalid)
 	}
 
+	eol := "\r\n"
+	if i := bytes.IndexByte(answer, '\n'); i >= 0 && (i == 0 || answer[i-1] != '\r') {
+		eol = "\n"
+	}
 	candidates := make([]byte, 0, 96*len(addrs))
 	for i, a := range addrs {
 		// RFC 8445 §5.1.2.1: host type preference 126, the local

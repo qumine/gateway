@@ -22,15 +22,12 @@ type Status struct {
 	// Name is the MOTD.
 	Name string `json:"name"`
 	// Level is the world name. Clients don't show it.
-	Level string `json:"level"`
-	// Protocol is the Bedrock protocol version of the server.
-	Protocol int `json:"protocol"`
-	// Version is the game version of the server, such as "26.60".
-	Version string `json:"version"`
-	// Players is the number of players online.
-	Players int `json:"players"`
-	// MaxPlayers is the number of player slots.
-	MaxPlayers int `json:"maxPlayers"`
+	Level    string `json:"level"`
+	Protocol int    `json:"protocol"`
+	// Version is the game version, such as "26.60".
+	Version    string `json:"version"`
+	Players    int    `json:"players"`
+	MaxPlayers int    `json:"maxPlayers"`
 	// GameType is the world's game mode: 0 survival, 1 creative, 2
 	// adventure.
 	GameType int `json:"gameType"`

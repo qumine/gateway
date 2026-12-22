@@ -80,13 +80,20 @@ var (
 	endpoint = netip.MustParseAddrPort("10.0.0.1:25565")
 )
 
+// admitAndServe serves conn like the data plane's accept loop.
+func admitAndServe(ctx, hard context.Context, j *Java, conn net.Conn) {
+	if p := j.admit(); p != nil {
+		p.serveConn(ctx, hard, conn, listenerPort)
+	}
+}
+
 // connect serves one in-memory connection with j and returns the client's
 // end. Tests that use it run in a synctest bubble.
 func connect(ctx context.Context, t *testing.T, j *Java) net.Conn {
 	client, conn := mctest.Pipe()
 	go func() {
 		defer conn.Close()
-		j.ServeConn(ctx, t.Context(), conn, listenerPort)
+		admitAndServe(ctx, t.Context(), j, conn)
 	}()
 	t.Cleanup(func() { _ = client.Close() })
 	return client
@@ -162,7 +169,7 @@ func TestProxyLoginWithProxyProtocol(t *testing.T) {
 			return
 		}
 		defer conn.Close()
-		j.ServeConn(t.Context(), t.Context(), conn, listenerPort)
+		admitAndServe(t.Context(), t.Context(), j, conn)
 	}()
 	c, err := mctest.Dial(ln.Addr().String())
 	if err != nil {
@@ -552,7 +559,7 @@ func TestStuckBackend(t *testing.T) {
 
 // stuckSession proxies a session whose backend stops reading, before or
 // after the handshake, while the client keeps sending. It returns the
-// backend's end and a channel closed when ServeConn returns.
+// backend's end and a channel closed when the session ends.
 func stuckSession(ctx, hard context.Context, t *testing.T, readsHandshake bool) (net.Conn, <-chan struct{}) {
 	client, conn := mctest.Pipe()
 	dialed, backend := mctest.Pipe()
@@ -564,7 +571,7 @@ func stuckSession(ctx, hard context.Context, t *testing.T, readsHandshake bool) 
 	go func() {
 		defer close(done)
 		defer conn.Close()
-		j.ServeConn(ctx, hard, conn, listenerPort)
+		admitAndServe(ctx, hard, j, conn)
 	}()
 	t.Cleanup(func() { _ = client.Close(); _ = backend.Close() })
 	hs := mctest.Handshake("play.example.com", 767, minecraft.IntentStatus)
@@ -632,7 +639,7 @@ func connectProxy(t *testing.T, j *Java) net.Conn {
 	c, s := mctest.Pipe()
 	go func() {
 		defer s.Close()
-		j.ServeConn(t.Context(), t.Context(), proxyPeer{s}, listenerPort)
+		admitAndServe(t.Context(), t.Context(), j, proxyPeer{s})
 	}()
 	t.Cleanup(func() { _ = c.Close() })
 	return c

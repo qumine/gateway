@@ -94,7 +94,7 @@ func sameRouteStatus(a, b *routing.RouteResult) bool {
 func (w *Writer) SnapshotApplied(prev, next *routing.Snapshot) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.queue == nil || next == nil {
+	if w.queue == nil {
 		return
 	}
 	if prev == nil {

@@ -44,7 +44,6 @@ type Snapshot struct {
 
 // Port groups listeners under the single Gateway and protocol that own this port.
 type Port struct {
-	Key      int32
 	Protocol gwapiv1.ProtocolType
 	Gateway  types.NamespacedName
 	// Listeners sharing the port, most specific hostname first.
@@ -174,7 +173,6 @@ type Backend struct {
 
 // ClassResult tracks the generation used to compute GatewayClass status.
 type ClassResult struct {
-	Name       string
 	Generation int64
 }
 
@@ -199,7 +197,6 @@ type Condition struct {
 type ListenerResult struct {
 	Name           gwapiv1.SectionName
 	Port           int32
-	Protocol       gwapiv1.ProtocolType
 	SupportedKinds []gwapiv1.RouteGroupKind
 	Accepted       Condition
 	ResolvedRefs   Condition

@@ -193,7 +193,7 @@ func (c *Counters) SessionCounted(ref routing.RouteRef) func() {
 // tickers to match the routes' activityReportInterval. A route that lost
 // its binding keeps a ticker at its cached interval while counted sessions
 // remain. Every route change ends in a Sync.
-func (c *Counters) Sync(_, next *routing.Snapshot) {
+func (c *Counters) Sync(next *routing.Snapshot) {
 	if next == nil {
 		next = &routing.Snapshot{}
 	}

@@ -33,33 +33,24 @@ const (
 func HeaderV2(src, dst net.Addr) []byte {
 	s, sok := tcpAddrPort(src)
 	d, dok := tcpAddrPort(dst)
+	h := make([]byte, headerSize, headerSize+addrLenV6)
+	copy(h, signature)
 	if !sok || !dok {
-		h := make([]byte, headerSize)
-		copy(h, signature)
-		h[12] = verCmdLocal
-		h[13] = famUnspec
+		h[12], h[13] = verCmdLocal, famUnspec
 		return h
 	}
+	h[12] = verCmdProxy
 	if s.Addr().Is4() && d.Addr().Is4() {
-		h := make([]byte, headerSize, headerSize+addrLenV4)
-		copy(h, signature)
-		h[12] = verCmdProxy
 		h[13] = famTCPv4
 		binary.BigEndian.PutUint16(h[14:], addrLenV4)
 		sa, da := s.Addr().As4(), d.Addr().As4()
-		h = append(h, sa[:]...)
-		h = append(h, da[:]...)
-		h = binary.BigEndian.AppendUint16(h, s.Port())
-		return binary.BigEndian.AppendUint16(h, d.Port())
+		h = append(append(h, sa[:]...), da[:]...)
+	} else {
+		h[13] = famTCPv6
+		binary.BigEndian.PutUint16(h[14:], addrLenV6)
+		sa, da := s.Addr().As16(), d.Addr().As16()
+		h = append(append(h, sa[:]...), da[:]...)
 	}
-	h := make([]byte, headerSize, headerSize+addrLenV6)
-	copy(h, signature)
-	h[12] = verCmdProxy
-	h[13] = famTCPv6
-	binary.BigEndian.PutUint16(h[14:], addrLenV6)
-	sa, da := s.Addr().As16(), d.Addr().As16()
-	h = append(h, sa[:]...)
-	h = append(h, da[:]...)
 	h = binary.BigEndian.AppendUint16(h, s.Port())
 	return binary.BigEndian.AppendUint16(h, d.Port())
 }

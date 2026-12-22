@@ -91,7 +91,7 @@ func TestBedrockListener(t *testing.T) {
 		t.Fatalf("port 25565 = %+v", p)
 	}
 	l := listenerResult(s, key("infra", "gw"), "bedrock")
-	if !l.Accepted.Status || !l.Serving || l.AttachedRoutes != 1 || l.Protocol != bedrock ||
+	if !l.Accepted.Status || !l.Serving || l.AttachedRoutes != 1 ||
 		!slices.EqualFunc(l.SupportedKinds, []gwapiv1.RouteGroupKind{RouteKind}, sameKind) {
 		t.Errorf("bedrock listener = %+v", l)
 	}

@@ -180,7 +180,7 @@ func (s *slowSwitch) SetServing(until time.Time) {
 	if !until.IsZero() {
 		time.Sleep(s.delay)
 	}
-	_, routes := s.Route(0, "")
+	routes := s.Serving()
 	s.mu.Lock()
 	s.switches = append(s.switches, switchEvent{!until.IsZero(), routes, time.Since(s.start)})
 	s.mu.Unlock()
@@ -231,17 +231,17 @@ func TestRenewalAfterALapse(t *testing.T) {
 			t.Fatal(err)
 		}
 		r.serve(&st)
-		if _, routes := dp.Route(0, ""); !routes {
+		if !dp.Serving() {
 			t.Fatal("not routing after the first renewal")
 		}
 		synctest.Sleep(19 * time.Second) // a 20s Lease less StopMargin
-		if _, routes := dp.Route(0, ""); routes {
+		if dp.Serving() {
 			t.Error("a lookup routes after the deadline")
 		}
 		if err := r.renew(t.Context(), &st, time.Now()); err != nil {
 			t.Fatal(err)
 		}
-		if _, routes := dp.Route(0, ""); dp.Serving() || routes {
+		if dp.Serving() {
 			t.Error("a renewal after the deadline resumed serving without a barrier")
 		}
 	})
@@ -329,7 +329,7 @@ func TestRenewalLandingAfterTheDeadline(t *testing.T) {
 		synctest.Sleep(11 * time.Second)
 		mode.Store(slow)
 		synctest.Sleep(9 * time.Second)
-		if _, routes := dp.Route(0, ""); dp.Serving() || routes {
+		if dp.Serving() {
 			t.Fatal("a renewal that landed after the deadline resumed serving without a barrier")
 		}
 		b <- struct{}{}
@@ -368,12 +368,12 @@ func TestRecreatedLease(t *testing.T) {
 		if err := c.Get(t.Context(), client.ObjectKeyFromObject(lease), lease); err != nil {
 			t.Fatal(err)
 		}
-		if _, routes := dp.Route(0, ""); routes {
+		if dp.Serving() {
 			t.Fatal("routes under the new Lease before a barrier")
 		}
 		b <- struct{}{}
 		synctest.Wait()
-		if _, routes := dp.Route(0, ""); !routes {
+		if !dp.Serving() {
 			t.Error("not routing after the barrier")
 		}
 	})

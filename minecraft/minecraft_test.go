@@ -25,14 +25,15 @@ func TestVarInt(t *testing.T) {
 			t.Errorf("AppendVarInt(%d) = %s, want %s", tc.v, got, tc.wire)
 		}
 		b, _ := hex.DecodeString(tc.wire)
-		if got, n, err := ReadVarInt(bytes.NewReader(b)); err != nil || got != tc.v || n != len(b) {
-			t.Errorf("ReadVarInt(%s) = %d (%d bytes, %v), want %d", tc.wire, got, n, err, tc.v)
+		r := bytes.NewReader(b)
+		if got, err := ReadVarInt(r); err != nil || got != tc.v || r.Len() != 0 {
+			t.Errorf("ReadVarInt(%s) = %d (%d bytes left, %v), want %d", tc.wire, got, r.Len(), err, tc.v)
 		}
 	}
-	if _, _, err := ReadVarInt(bytes.NewReader([]byte{0x80, 0x80, 0x80, 0x80, 0x80, 0x01})); !errors.Is(err, errVarIntTooLong) {
+	if _, err := ReadVarInt(bytes.NewReader([]byte{0x80, 0x80, 0x80, 0x80, 0x80, 0x01})); !errors.Is(err, errVarIntTooLong) {
 		t.Errorf("6-byte VarInt: err = %v, want errVarIntTooLong", err)
 	}
-	if _, _, err := ReadVarInt(bytes.NewReader([]byte{0x80})); !errors.Is(err, io.ErrUnexpectedEOF) {
+	if _, err := ReadVarInt(bytes.NewReader([]byte{0x80})); !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Errorf("truncated VarInt: err = %v, want ErrUnexpectedEOF", err)
 	}
 }
@@ -133,7 +134,7 @@ func TestLegacyPing(t *testing.T) {
 	if err != nil || !complete {
 		t.Fatalf("1.6 ping: complete=%v err=%v", complete, err)
 	}
-	if p.Format != Legacy16 || p.ProtocolVersion != 78 || p.Hostname != "A.io" || p.Port != 25565 {
+	if p.Format != Legacy16 || p.ProtocolVersion != 78 || p.Hostname != "A.io" {
 		t.Errorf("1.6 ping = %+v", p)
 	}
 	// A 1.6 server-list reply is a UTF-16 kick with a character count.

@@ -122,8 +122,8 @@ func New(opts Options) *Replica { return &Replica{opts: opts, notify: make(chan 
 
 // SnapshotApplied publishes a snapshot with a pending Programmed
 // acknowledgement at once instead of with the next renewal.
-func (r *Replica) SnapshotApplied(_, next *routing.Snapshot) {
-	if next != nil && next.ProgrammedPending {
+func (r *Replica) SnapshotApplied(next *routing.Snapshot) {
+	if next.ProgrammedPending {
 		select {
 		case r.notify <- struct{}{}:
 		default:

@@ -72,7 +72,7 @@ func TestHoldPacketsByVersion(t *testing.T) {
 			if got := LoginFinishedPacket(p, ls, session); hex.EncodeToString(got) != tc.login {
 				t.Errorf("Login Success = %x, want %s", got, tc.login)
 			}
-			if got := ConfigTransferPacket(p, "a.example", 25570); hex.EncodeToString(got) != tc.transfer {
+			if got := transferPacket(p, "a.example", 25570, nil); hex.EncodeToString(got) != tc.transfer {
 				t.Errorf("Transfer = %x, want %s", got, tc.transfer)
 			}
 		})
