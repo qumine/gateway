@@ -4,9 +4,15 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+## 0.5.0 — 2026-12-23
+
 ### Added
 
 - Set [`--bedrock-max-sessions-per-ip`](docs/flags.md) when a proxy or load balancer hides Bedrock players' addresses. The default stays 8.
+
+### Upgrade notes
+
+- No CRD or value changes since 0.4.0. The Bedrock session limit per client IP stays 8 unless you raise it.
 
 ## 0.4.0 — 2026-12-21
 
