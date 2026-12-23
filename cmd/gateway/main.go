@@ -188,6 +188,7 @@ func parseFlags(args []string, getenv func(string) string) (gateway.Options, log
 	fs.DurationVar(&o.BedrockJoinWaitTimeout, "bedrock-join-wait-timeout", o.BedrockJoinWaitTimeout, "Maximum Bedrock join wait after wake (0 disables, at most 30s).")
 	fs.StringVar(&o.BedrockWakePolicy, "bedrock-wake-policy", o.BedrockWakePolicy, "When Bedrock requests may wake an opted-in backend: OnJoin, OnDiscovery, Disabled.")
 	fs.IntVar(&o.BedrockMaxSessions, "bedrock-max-sessions", o.BedrockMaxSessions, "Bedrock media sessions this replica relays at once, joins waiting for their first packet included. Further joins get 503.")
+	fs.IntVar(&o.BedrockMaxSessionsPerIP, "bedrock-max-sessions-per-ip", o.BedrockMaxSessionsPerIP, "Bedrock media sessions of one client IP this replica relays at once. Raise it when a proxy in front hides the players' addresses.")
 	var printVersion bool
 	fs.BoolVar(&printVersion, "version", false, "Print the version and exit.")
 	config.RegisterFlags(fs)
