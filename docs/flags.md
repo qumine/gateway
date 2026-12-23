@@ -41,6 +41,7 @@ Use [`gateway explain HOST`](reference.md#explain-a-hostname) for a read-only ro
 | `--bedrock-wake-policy` | OnJoin | `OnJoin` wakes on POST. `OnDiscovery` also wakes on GET. `Disabled` suppresses all Bedrock wakes. |
 | `--bedrock-tls-dir` | (none) | Directory containing a certificate and key for HTTPS signaling. |
 | `--bedrock-max-sessions` | 10000 | Bedrock media sessions one replica relays at once, joins waiting for their first datagram included. Further joins get `503`. Must be positive |
+| `--bedrock-max-sessions-per-ip` | 8 | Bedrock media sessions of one client IP on a replica, counted like `--bedrock-max-sessions`. The IP is the source of the join request. Raise it when a proxy or load balancer in front hides the players' addresses, since they then share one budget. Must be positive |
 
 ## Diagnostics and API access
 

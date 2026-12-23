@@ -55,6 +55,11 @@ func TestBedrockAdvertiseAddresses(t *testing.T) {
 		t.Fatalf("advertise port = %d, err = %v", o.BedrockAdvertisePort, err)
 	}
 
+	o, _, _, err = parseFlags([]string{"--bedrock-max-sessions-per-ip=500"}, getenv)
+	if err != nil || o.BedrockMaxSessionsPerIP != 500 {
+		t.Fatalf("sessions per IP = %d, err = %v", o.BedrockMaxSessionsPerIP, err)
+	}
+
 	var many []string
 	for i := range 17 {
 		many = append(many, netip.AddrFrom4([4]byte{203, 0, 113, byte(i + 1)}).String())
@@ -69,6 +74,7 @@ func TestBedrockAdvertiseAddresses(t *testing.T) {
 		"--bedrock-advertise-port=-1",
 		"--bedrock-advertise-port=65536",
 		"--bedrock-max-sessions=0",
+		"--bedrock-max-sessions-per-ip=0",
 	} {
 		if _, _, _, err := parseFlags([]string{bad}, getenv); err == nil {
 			t.Errorf("%s: accepted", bad)

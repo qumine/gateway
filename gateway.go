@@ -87,10 +87,11 @@ type Options struct {
 	// BedrockAdvertiseAddresses are the IPs Bedrock clients send their
 	// media to, named in the SDP answers; without them Bedrock listeners
 	// are not accepted. BedrockMaxSessions bounds the replica's Bedrock
-	// relay sessions.
+	// relay sessions, and BedrockMaxSessionsPerIP those of one client IP.
 	BedrockAdvertiseAddresses []netip.Addr
 	BedrockAdvertisePort      int // Public UDP port in SDP. Zero follows each listener.
 	BedrockMaxSessions        int
+	BedrockMaxSessionsPerIP   int
 	BedrockJoinWaitTimeout    time.Duration
 	BedrockWakePolicy         string
 
@@ -105,22 +106,23 @@ type Options struct {
 // DefaultOptions supplies the same timing and capacity defaults as the command line.
 func DefaultOptions() Options {
 	return Options{
-		MetricsAddress:       ":8080",
-		ProbeAddress:         ":8081",
-		LeaseNamespace:       "qumine-system",
-		ReplicaLeaseDuration: 20 * time.Second,
-		ReplicaRenewInterval: 5 * time.Second,
-		LeaderElection:       true,
-		LeaderLeaseDuration:  15 * time.Second,
-		LeaderRenewDeadline:  10 * time.Second,
-		LeaderRetryPeriod:    2 * time.Second,
-		HandshakeTimeout:     dataplane.DefaultHandshakeTimeout,
-		DialTimeout:          dataplane.DefaultDialTimeout,
-		ShutdownTimeout:      dataplane.DefaultShutdownTimeout,
-		MaxPending:           dataplane.DefaultMaxPending,
-		MaxHeld:              dataplane.DefaultMaxHeld,
-		BedrockMaxSessions:   dataplane.DefaultBedrockMaxSessions,
-		BedrockWakePolicy:    dataplane.OnJoin,
+		MetricsAddress:          ":8080",
+		ProbeAddress:            ":8081",
+		LeaseNamespace:          "qumine-system",
+		ReplicaLeaseDuration:    20 * time.Second,
+		ReplicaRenewInterval:    5 * time.Second,
+		LeaderElection:          true,
+		LeaderLeaseDuration:     15 * time.Second,
+		LeaderRenewDeadline:     10 * time.Second,
+		LeaderRetryPeriod:       2 * time.Second,
+		HandshakeTimeout:        dataplane.DefaultHandshakeTimeout,
+		DialTimeout:             dataplane.DefaultDialTimeout,
+		ShutdownTimeout:         dataplane.DefaultShutdownTimeout,
+		MaxPending:              dataplane.DefaultMaxPending,
+		MaxHeld:                 dataplane.DefaultMaxHeld,
+		BedrockMaxSessions:      dataplane.DefaultBedrockMaxSessions,
+		BedrockMaxSessionsPerIP: dataplane.DefaultBedrockMaxSessionsPerIP,
+		BedrockWakePolicy:       dataplane.OnJoin,
 	}
 }
 
@@ -192,6 +194,9 @@ func (o *Options) Validate() (*types.NamespacedName, error) {
 	}
 	if o.BedrockMaxSessions <= 0 {
 		return nil, fmt.Errorf("the Bedrock session limit (%d) must be positive", o.BedrockMaxSessions)
+	}
+	if o.BedrockMaxSessionsPerIP <= 0 {
+		return nil, fmt.Errorf("the Bedrock session limit per client IP (%d) must be positive", o.BedrockMaxSessionsPerIP)
 	}
 	if o.LeaderElection && (o.LeaderRetryPeriod <= 0 ||
 		o.LeaderRenewDeadline <= time.Duration(leaderelection.JitterFactor*float64(o.LeaderRetryPeriod)) ||
@@ -351,7 +356,7 @@ func New(cfg *rest.Config, o Options, log *slog.Logger) (*Gateway, error) {
 			JoinWaitTimeout: o.BedrockJoinWaitTimeout,
 			WakePolicy:      o.BedrockWakePolicy, AdvertiseAddresses: advertise, AdvertisePort: uint16(o.BedrockAdvertisePort),
 			RequestTimeout: o.HandshakeTimeout, DialTimeout: o.DialTimeout,
-			MaxSessions: o.BedrockMaxSessions, CountDelay: o.CountDelay, Dial: o.Dial, Hooks: g.counters,
+			MaxSessions: o.BedrockMaxSessions, MaxSessionsPerIP: o.BedrockMaxSessionsPerIP, CountDelay: o.CountDelay, Dial: o.Dial, Hooks: g.counters,
 			Log: log.With("logger", "bedrock"),
 		},
 		Log: log.With("logger", "dataplane")})
