@@ -59,8 +59,6 @@ type JavaOptions struct {
 	Log   *slog.Logger
 }
 
-const defaultDisconnectMessage = "This server is not available right now. Please try again later."
-
 // Defaults of the options with flags.
 const (
 	DefaultMaxPending       = 1024
@@ -285,10 +283,9 @@ func (j *pendingJava) unavailable(ctx context.Context, log *slog.Logger, conn ne
 // already set on conn. Only the 1.6 form names a hostname.
 func (j *pendingJava) serveLegacy(ctx, hard context.Context, log *slog.Logger, conn net.Conn, br *bufio.Reader, port int32) {
 	buf := make([]byte, 0, minecraft.MaxLegacyPing)
-	tmp := make([]byte, minecraft.MaxLegacyPing)
-	for len(buf) < minecraft.MaxLegacyPing {
-		n, err := br.Read(tmp[:minecraft.MaxLegacyPing-len(buf)])
-		buf = append(buf, tmp[:n]...)
+	for len(buf) < cap(buf) {
+		n, err := br.Read(buf[len(buf):cap(buf)])
+		buf = buf[:len(buf)+n]
 		if _, complete, perr := minecraft.ParseLegacyPing(buf); complete || perr != nil || err != nil {
 			break
 		}

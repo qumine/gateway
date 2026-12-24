@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/netip"
 	"slices"
-	"sync"
 	"time"
 
 	"k8s.io/apimachinery/pkg/types"
@@ -113,92 +112,35 @@ func (j *Java) holdLogin(conn net.Conn, br *bufio.Reader, profile minecraft.Hold
 // hold ends, and returns the outcome.
 func (j *Java) holdConfiguration(ctx context.Context, conn net.Conn, br *bufio.Reader, transfer []byte,
 	host string, port int32, b *routing.Binding, transferNow bool) string {
-	// The client's frames are read and dropped; a silent client is gone.
 	_ = conn.SetReadDeadline(time.Time{})
-	heard := make(chan struct{}, 1)
-	left := make(chan struct{})
-	go func() {
-		defer close(left)
-		for {
-			if err := minecraft.DiscardFrame(br, maxHeldFrame); err != nil {
-				return
-			}
-			select {
-			case heard <- struct{}{}:
-			default:
-			}
-		}
-	}()
+	heard, left := discardFrames(br)
 	// The caller drains the connection after this returns, so the reader
 	// must be gone.
 	defer func() {
 		_ = conn.SetReadDeadline(time.Now())
 		<-left
 	}()
+	c := &heldClient{j: j, conn: conn, transfer: transfer, host: host, port: port, route: b.Route.UID, last: b}
 	silence := time.NewTimer(holdClientTimeout)
 	defer silence.Stop()
-	write := func(p []byte) bool {
-		_ = conn.SetWriteDeadline(time.Now().Add(j.opts.HandshakeTimeout))
-		_, err := conn.Write(p)
-		return err == nil
-	}
-	disconnect := func(b *routing.Binding) {
-		write(minecraft.ConfigDisconnectPacket(disconnectMessage(b, true)))
-	}
-	// last is the held route as last seen, for its disconnect message once
-	// it is gone.
-	last := b
-	timedOut := func() string {
-		cur, _ := j.router.Route(port, host)
-		disconnect(cmp.Or(cur, last))
-		return holdTimedOut
-	}
-	// check ends the hold if the route is gone, was recreated or no longer
-	// asks for holds, and otherwise returns it while its backend can take
-	// the client.
-	check := func() (*routing.Binding, string) {
-		cur, serving := j.router.Route(port, host)
-		if cur != nil && cur.Route.UID == b.Route.UID {
-			last = cur
-		}
-		switch {
-		case !serving:
-			// This replica stopped serving (its Lease lapsed): like a
-			// shutdown, a serving replica takes the reconnect.
-			write(transfer)
-			return nil, holdShutdown
-		case cur == nil:
-			disconnect(last)
-			return nil, holdReleased
-		case cur.Route.UID != b.Route.UID || !asksForHolds(cur):
-			disconnect(cur)
-			return nil, holdReleased
-		case available(cur):
-			return cur, ""
-		}
-		return nil, ""
-	}
 
 	if _, serving := j.router.Route(port, host); transferNow || !serving {
 		// A serving replica takes the reconnect.
-		write(transfer)
+		c.write(transfer)
 		return holdShutdown
 	}
-	timeout := b.Unavailable.HoldTimeout.Duration
-	deadline := time.NewTimer(timeout)
+	deadline := time.NewTimer(b.Unavailable.HoldTimeout.Duration)
 	defer deadline.Stop()
 	poll := time.NewTicker(holdPoll)
 	defer poll.Stop()
 	keepAlive := time.NewTicker(holdKeepAlive)
 	defer keepAlive.Stop()
-	var probe *holdProbe
-	var probed <-chan struct{}
-	defer func() {
-		if probe != nil {
-			j.probes.leave(probe)
-		}
-	}()
+	defer c.leaveProbe()
 	for {
+		var probed <-chan struct{}
+		if c.probe != nil {
+			probed = c.probe.done
+		}
 		select {
 		case <-left:
 			return holdClientLeft
@@ -208,147 +150,146 @@ func (j *Java) holdConfiguration(ctx context.Context, conn net.Conn, br *bufio.R
 			return holdClientLeft
 		case <-ctx.Done():
 			// Another replica takes the reconnect.
-			write(transfer)
+			c.write(transfer)
 			return holdShutdown
 		case <-deadline.C:
-			return timedOut()
+			return c.timedOut()
 		case <-keepAlive.C:
-			if !write(minecraft.ConfigKeepAlivePacket(rand.Int64())) {
+			if !c.write(minecraft.ConfigKeepAlivePacket(rand.Int64())) {
 				return holdClientLeft
 			}
 		case <-poll.C:
-			cur, outcome := check()
-			if outcome != "" {
+			if outcome := c.checkBackend(ctx); outcome != "" {
 				return outcome
 			}
-			if probe != nil && (cur == nil || !slices.Equal(probe.endpoints, cur.Backend.Endpoints)) {
-				j.probes.leave(probe)
-				probe, probed = nil, nil
-			}
-			if cur != nil && probe == nil {
-				probe = j.probe(ctx, cur)
-				if probe != nil {
-					probed = probe.done
-				}
-			}
 		case <-probed:
-			addr := probe.addr
-			j.probes.leave(probe)
-			probe, probed = nil, nil
+			addr := c.probe.addr
+			c.leaveProbe()
 			if !addr.IsValid() {
 				continue
 			}
+			// A probe that ends together with the hold does not extend it.
 			select {
 			case <-deadline.C:
-				return timedOut()
+				return c.timedOut()
 			default:
 			}
-			cur, outcome := check()
-			if outcome != "" {
+			if outcome := c.transferTo(addr); outcome != "" {
 				return outcome
 			}
-			// A rollout may have replaced the endpoint during the probe.
-			if cur == nil || !slices.Contains(cur.Backend.Endpoints, addr) {
-				continue
-			}
-			if !write(transfer) {
-				return holdClientLeft
-			}
-			return holdTransferred
 		}
 	}
+}
+
+// discardFrames reads and drops a held client's frames until it leaves,
+// which closes left. heard holds a signal after each frame.
+func discardFrames(br *bufio.Reader) (heard, left <-chan struct{}) {
+	frames, done := make(chan struct{}, 1), make(chan struct{})
+	go func() {
+		defer close(done)
+		for minecraft.DiscardFrame(br, maxHeldFrame) == nil {
+			signal(frames)
+		}
+	}()
+	return frames, done
+}
+
+// heldClient is a joining player in the configuration phase. Methods that
+// return an outcome return "" while the hold goes on.
+type heldClient struct {
+	j        *Java
+	conn     net.Conn
+	transfer []byte // the packet that sends the client back to host
+	host     string
+	port     int32
+	// route is the incarnation the client joined, and last how it was last
+	// seen, for its disconnect message once it is gone.
+	route types.UID
+	last  *routing.Binding
+	probe *holdProbe // the test connection waited for, if any
+}
+
+func (c *heldClient) write(p []byte) bool {
+	_ = c.conn.SetWriteDeadline(time.Now().Add(c.j.opts.HandshakeTimeout))
+	_, err := c.conn.Write(p)
+	return err == nil
+}
+
+func (c *heldClient) disconnect(b *routing.Binding) {
+	c.write(minecraft.ConfigDisconnectPacket(disconnectMessage(b, true)))
+}
+
+func (c *heldClient) timedOut() string {
+	cur, _ := c.j.router.Route(c.port, c.host)
+	c.disconnect(cmp.Or(cur, c.last))
+	return holdTimedOut
+}
+
+func (c *heldClient) leaveProbe() {
+	if c.probe != nil {
+		c.j.probes.leave(c.probe)
+		c.probe = nil
+	}
+}
+
+// readyRoute ends the hold if the route is gone, was recreated or no longer
+// asks for holds, and otherwise returns it while its backend can take the
+// client.
+func (c *heldClient) readyRoute() (ready *routing.Binding, outcome string) {
+	cur, serving := c.j.router.Route(c.port, c.host)
+	if cur != nil && cur.Route.UID == c.route {
+		c.last = cur
+	}
+	switch {
+	case !serving:
+		// This replica stopped serving (its Lease lapsed): like a
+		// shutdown, a serving replica takes the reconnect.
+		c.write(c.transfer)
+		return nil, holdShutdown
+	case cur == nil:
+		c.disconnect(c.last)
+		return nil, holdReleased
+	case cur.Route.UID != c.route || !asksForHolds(cur):
+		c.disconnect(cur)
+		return nil, holdReleased
+	case available(cur):
+		return cur, ""
+	}
+	return nil, ""
+}
+
+// checkBackend waits for a test connection to the current ready endpoints,
+// dropping one to an earlier set.
+func (c *heldClient) checkBackend(ctx context.Context) (outcome string) {
+	cur, outcome := c.readyRoute()
+	if outcome != "" {
+		return outcome
+	}
+	if c.probe != nil && (cur == nil || !slices.Equal(c.probe.endpoints, cur.Backend.Endpoints)) {
+		c.leaveProbe()
+	}
+	if cur != nil && c.probe == nil {
+		c.probe = c.j.probe(ctx, cur)
+	}
+	return ""
+}
+
+// transferTo ends the hold with a transfer while the route still has the
+// endpoint that answered. A rollout may have replaced it during the probe.
+func (c *heldClient) transferTo(addr netip.AddrPort) (outcome string) {
+	cur, outcome := c.readyRoute()
+	switch {
+	case outcome != "":
+		return outcome
+	case cur == nil || !slices.Contains(cur.Backend.Endpoints, addr):
+		return ""
+	case !c.write(c.transfer):
+		return holdClientLeft
+	}
+	return holdTransferred
 }
 
 // available reports whether a route's backend can take a connection.
 func available(b *routing.Binding) bool {
 	return !b.Drain && b.Backend != nil && b.Backend.Resolved && len(b.Backend.Endpoints) > 0
-}
-
-// Each Java replica shares test connections, including fast refusals, for
-// one poll interval. Routing snapshots keep endpoint sets sorted and immutable.
-type holdProbes struct {
-	mu      sync.Mutex
-	byRoute map[types.UID][]*holdProbe
-}
-
-type holdProbe struct {
-	endpoints []netip.AddrPort
-	retry     time.Time
-	done      chan struct{}
-	addr      netip.AddrPort // published by closing done
-	waiters   int
-	cancel    context.CancelFunc
-}
-
-func (j *Java) probe(ctx context.Context, b *routing.Binding) *holdProbe {
-	ps := &j.probes
-	ps.mu.Lock()
-	defer ps.mu.Unlock()
-	uid := b.Route.UID
-	for _, p := range ps.byRoute[uid] {
-		if !slices.Equal(p.endpoints, b.Backend.Endpoints) {
-			continue
-		}
-		select {
-		case <-p.done:
-			if !time.Now().Before(p.retry) {
-				continue
-			}
-		default:
-		}
-		p.waiters++
-		return p
-	}
-	// Reusing an in-flight or cached result costs no additional slot.
-	// If full, let this waiter retry on its next poll.
-	select {
-	case j.slots <- struct{}{}:
-	default:
-		return nil
-	}
-	// A single player's departure must not cancel another player's dial.
-	dialCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	p := &holdProbe{
-		endpoints: b.Backend.Endpoints,
-		retry:     time.Now().Add(holdPoll),
-		done:      make(chan struct{}),
-		waiters:   1,
-		cancel:    cancel,
-	}
-	if ps.byRoute == nil {
-		ps.byRoute = make(map[types.UID][]*holdProbe)
-	}
-	ps.byRoute[uid] = append(ps.byRoute[uid], p)
-	go func() {
-		backend, addr, _ := j.connect(dialCtx, b)
-		if backend != nil {
-			_ = backend.Close()
-		}
-		cancel()
-		<-j.slots
-		p.addr = addr
-		close(p.done)
-		time.AfterFunc(time.Until(p.retry), func() { ps.expire(uid, p) })
-	}()
-	return p
-}
-
-func (ps *holdProbes) expire(uid types.UID, p *holdProbe) {
-	ps.mu.Lock()
-	defer ps.mu.Unlock()
-	remaining := slices.DeleteFunc(ps.byRoute[uid], func(other *holdProbe) bool { return other == p })
-	if len(remaining) == 0 {
-		delete(ps.byRoute, uid)
-	} else {
-		ps.byRoute[uid] = remaining
-	}
-}
-
-func (ps *holdProbes) leave(p *holdProbe) {
-	ps.mu.Lock()
-	defer ps.mu.Unlock()
-	p.waiters--
-	if p.waiters == 0 {
-		p.cancel()
-	}
 }
