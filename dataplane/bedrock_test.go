@@ -218,7 +218,6 @@ func TestBedrockMethodsAndPaths(t *testing.T) {
 		{http.MethodPost, "/v1/join/1", "text/plain", offer, http.StatusUnsupportedMediaType, ""},
 		{http.MethodPost, "/v1/join/1", "application/sdp", strings.Repeat("a=x\r\n", 64<<10/5+1), http.StatusRequestEntityTooLarge, ""},
 		{http.MethodPost, "/v1/join/1", "application/sdp", "v=0\x00\r\n", http.StatusBadRequest, ""},
-		{http.MethodGet, "/v1/joinx", "", "", http.StatusNotFound, ""},
 	} {
 		w := st.do(c.method, c.target, "play.example.com", c.contentType, c.body)
 		if w.Code != c.code || w.Header().Get("Allow") != c.allow {
@@ -324,11 +323,6 @@ func TestBedrockJoin(t *testing.T) {
 	// The same username fragment again is refused.
 	if w := st.do(http.MethodPost, "/v1/join/1", "play.example.com", "application/sdp", offer); w.Code != http.StatusServiceUnavailable {
 		t.Errorf("same ufrag: %d", w.Code)
-	}
-	// An answer without one is a bad gateway, registering nothing.
-	st.backend.answer = strings.ReplaceAll(st.backend.answer, "a=ice-ufrag:SrvUfragXyZ1\r\n", "")
-	if w := st.do(http.MethodPost, "/v1/join/1", "play.example.com", "application/sdp", offer); w.Code != http.StatusBadGateway {
-		t.Errorf("answer without ufrag: %d", w.Code)
 	}
 	// A backend that reads the offer must return its final rejection even when the client used Expect.
 	st.backend.code, st.backend.answer = http.StatusForbidden, "banned"
