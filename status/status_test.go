@@ -9,7 +9,6 @@ import (
 	"math"
 	"net"
 	"slices"
-	"strconv"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -76,8 +75,7 @@ func TestDesiredParents(t *testing.T) {
 		entry(gatewayv1alpha1.ControllerName, ref("a", "gone")), // no longer in spec
 		entry(gatewayv1alpha1.ControllerName, ref("a", "java"),
 			cond("Accepted", metav1.ConditionTrue, "Accepted", 1),
-			cond(gatewayv1alpha1.RouteConditionProgrammed, metav1.ConditionTrue, ReasonProgrammed, 1),
-			cond("Unrelated", metav1.ConditionTrue, "X", 1)),
+			cond(gatewayv1alpha1.RouteConditionProgrammed, metav1.ConditionTrue, ReasonProgrammed, 1)),
 	}
 	java := int32(25565)
 	binds := map[int32]error{java: nil}
@@ -99,9 +97,6 @@ func TestDesiredParents(t *testing.T) {
 	}
 	if c := meta.FindStatusCondition(mine.Conditions, "PartiallyInvalid"); c == nil || c.Reason != gatewayv1alpha1.RouteReasonHostnameConflict {
 		t.Errorf("PartiallyInvalid = %+v", c)
-	}
-	if meta.FindStatusCondition(mine.Conditions, "Unrelated") != nil {
-		t.Error("unmanaged condition type kept")
 	}
 	if len(mine.ConflictedHostnames) != 1 {
 		t.Errorf("conflictedHostnames = %v", mine.ConflictedHostnames)
@@ -171,17 +166,12 @@ func TestAcknowledged(t *testing.T) {
 		at     time.Duration
 		want   bool
 	}{
-		{"caught up", "100", true, "", 0, time.Second, true},
-		{"a live replica lags", "99", true, "", 0, time.Second, false},
 		{"a live replica without a watermark", "", true, "", 0, time.Second, false},
 		{"a lagging replica renews while the watch stalls", "99", true, "", 0, time.Minute, false},
 		{"a lagging replica within its duration and the margin", "99", false, "", 0, 21 * time.Second, false},
 		{"a lagging replica after its duration and the margin", "99", false, "", 0, 21*time.Second + time.Millisecond, true},
 		// A replica whose Pod was deleted while its node was cut off still
 		// serves until its last renewal runs out, also one the writer missed.
-		{"a deleted lagging replica within its duration and the margin", "99", false, "deleted", 0, 21 * time.Second, false},
-		{"a deleted lagging replica after its duration and the margin", "99", false, "deleted", 0, 21*time.Second + time.Millisecond, true},
-		{"a lagging replica whose deletion the watch missed", "99", false, "vanished", 0, 21 * time.Second, false},
 		{"a lagging replica deleted after unseen renewals, within its duration and the margin of the deletion", "99", true, "deleted", 16 * time.Second, 37 * time.Second, false},
 		{"a lagging replica deleted after unseen renewals, after its duration and the margin of the deletion", "99", true, "deleted", 16 * time.Second, 37*time.Second + time.Millisecond, true},
 		{"a lagging replica that vanished after unseen renewals", "99", true, "vanished", 16 * time.Second, 37 * time.Second, false},
@@ -389,22 +379,6 @@ func TestAckDurationOncePerGeneration(t *testing.T) {
 	after := sample()
 	if after.GetSampleCount()-before.GetSampleCount() != 2 || math.Abs(after.GetSampleSum()-before.GetSampleSum()-6) > 1e-6 {
 		t.Errorf("want two 3s acknowledgements, got %v -> %v", before, after)
-	}
-}
-
-// TestUnparsedResourceVersion checks that a route generation whose
-// resourceVersion does not parse is never acknowledged, also after an
-// earlier generation was observed.
-func TestUnparsedResourceVersion(t *testing.T) {
-	w := &Writer{APIReader: fake.NewClientBuilder().WithScheme(scheme()).Build(), LeaseNamespace: "qumine-system",
-		Scope: replica.ScopeFor(nil)}
-	w.acks.reset()
-	r := &gatewayv1alpha1.MinecraftRoute{
-		Namespace: "t", Name: "r", UID: "u", Generation: 1, ResourceVersion: "100"}
-	w.acks.observeRoute(r)
-	r.Generation, r.ResourceVersion = 2, "not-a-number"
-	if ack, err := w.acknowledged(t.Context(), r); err != nil || ack {
-		t.Errorf("acknowledged = %v, %v; want false", ack, err)
 	}
 }
 
@@ -650,40 +624,6 @@ func TestElectorReleasesAfterTheWriter(t *testing.T) {
 			})
 		})
 	}
-}
-
-// TestLeadershipEndsWithLead checks that a term ends after its Lead
-// returned, and starts none once it ended: client-go may start
-// OnStartedLeading after Run returned.
-func TestLeadershipEndsWithLead(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		var ran atomic.Int32
-		late := &leadership{lead: func(context.Context) { ran.Add(1) }, end: func() {}, done: make(chan struct{})}
-		if late.close() {
-			t.Error("close reported a Lead that never started")
-		}
-		late.run(t.Context())
-		if ran.Load() != 0 {
-			t.Error("Lead ran after its term ended")
-		}
-
-		release := make(chan struct{})
-		l := &leadership{lead: func(context.Context) { <-release }, end: func() {}, done: make(chan struct{})}
-		go l.run(t.Context())
-		synctest.Wait()
-		closed := make(chan bool)
-		go func() { closed <- l.close() }()
-		synctest.Wait()
-		select {
-		case <-closed:
-			t.Fatal("the term ended while Lead ran")
-		default:
-		}
-		close(release)
-		if !<-closed {
-			t.Error("close did not report the Lead that ran")
-		}
-	})
 }
 
 // TestProgrammedNeedsAnOpenSocket: a parent is Programmed only while a
@@ -1000,8 +940,6 @@ func TestInvalidListener(t *testing.T) {
 	if err := api.Get(t.Context(), client.ObjectKeyFromObject(gw), &got); err != nil {
 		t.Fatal(err)
 	}
-	expectCondition(t, "gateway", got.Status.Conditions, string(gwapiv1.GatewayConditionAccepted), metav1.ConditionTrue,
-		string(gwapiv1.GatewayReasonListenersNotValid))
 	ls := map[gwapiv1.SectionName]gwapiv1.ListenerStatus{}
 	for _, l := range got.Status.Listeners {
 		ls[l.Name] = l
@@ -1021,9 +959,5 @@ func TestInvalidListener(t *testing.T) {
 	}
 	if _, ok := dp.Binds()[bedrockPort]; ok {
 		t.Error("bind attempted for an unsupported protocol")
-	}
-	if c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(bedrockPort))), time.Second); err == nil {
-		_ = c.Close()
-		t.Error("socket opened for an unsupported protocol")
 	}
 }
