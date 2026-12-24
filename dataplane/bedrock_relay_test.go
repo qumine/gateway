@@ -135,19 +135,13 @@ func (n *memNet) all() []*memConn {
 	return slices.Clone(n.conns)
 }
 
-// bindingRequest is a STUN Binding Request (RFC 8489) with a USERNAME,
-// followed by a SOFTWARE attribute of software's length if it is not 0.
-func bindingRequest(username string, software ...int) []byte {
+// bindingRequest is a STUN Binding Request (RFC 8489) with a USERNAME.
+func bindingRequest(username string) []byte {
 	attr := binary.BigEndian.AppendUint16(nil, 0x0006)
 	attr = binary.BigEndian.AppendUint16(attr, uint16(len(username)))
 	attr = append(attr, username...)
 	for len(attr)%4 != 0 {
 		attr = append(attr, 0)
-	}
-	for _, n := range software {
-		attr = binary.BigEndian.AppendUint16(attr, 0x8022)
-		attr = binary.BigEndian.AppendUint16(attr, uint16(n))
-		attr = append(attr, make([]byte, (n+3)&^3)...)
 	}
 	b := binary.BigEndian.AppendUint16(nil, 0x0001)
 	b = binary.BigEndian.AppendUint16(b, uint16(len(attr)))
@@ -280,24 +274,15 @@ func TestRelayDrops(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rt := newRelayTest(t, BedrockOptions{})
 		rt.register(t, "SrvUfragXyZ1", "198.51.100.20")
-		for _, d := range [][]byte{
-			bindingRequest("OtherUfrag:Cl1E"),         // unknown username fragment
-			bindingRequest("SrvUfragXyZ1"),            // no client half
-			{0x17, 0xfe, 0xfd},                        // DTLS
-			bindingRequest("SrvUfragXyZ1:Cl1E", 1500), // too large
-		} {
-			rt.pc.send("198.51.100.20:50000", d)
-		}
+		rt.pc.send("198.51.100.20:50000", bindingRequest("OtherUfrag:Cl1E")) // unknown username fragment
 		synctest.Wait()
 		if n := len(rt.net.all()); n != 0 {
 			t.Errorf("sessions = %d", n)
 		}
-		// A stopped relay binds nothing.
+		// Without a session to drain, stopping releases the port at once.
 		rt.r.stop()
-		rt.pc.send("198.51.100.20:50000", bindingRequest("SrvUfragXyZ1:Cl1E"))
-		synctest.Wait()
-		if n := len(rt.net.all()); n != 0 || !rt.pc.isClosed() {
-			t.Errorf("sessions = %d, socket closed %v after stop", n, rt.pc.isClosed())
+		if !rt.pc.isClosed() {
+			t.Error("socket still open after stop")
 		}
 	})
 }

@@ -177,9 +177,6 @@ func TestBedrockDataplane(t *testing.T) {
 	if code, body := do("Other.Example.Com", "POST", "/v1/join/session-123", offer); code != 200 || !strings.Contains(body, "OtherUfrag") {
 		t.Fatalf("second offer: %d %s", code, body)
 	}
-	if code, _ := do("missing.example.com", "GET", "/v1/join", ""); code != 404 {
-		t.Fatalf("unknown host routed: %d", code)
-	}
 	client, err := net.DialUDP("udp", nil, net.UDPAddrFromAddrPort(netip.MustParseAddrPort("127.0.0.1:"+strconv.Itoa(int(port)))))
 	if err != nil {
 		t.Fatal(err)

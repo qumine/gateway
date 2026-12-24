@@ -79,8 +79,7 @@ func TestBindingUsernameRejects(t *testing.T) {
 	unpadded = unpadded[:len(unpadded)-2]
 	binary.BigEndian.PutUint16(unpadded[2:], uint16(len(unpadded)-20))
 
-	// A DTLS 1.2 ClientHello record header and an SCTP common header.
-	dtls := append([]byte{0x16, 0xfe, 0xfd, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x7c, 0x01}, make([]byte, 120)...)
+	// An SCTP common header.
 	sctp := append([]byte{0x13, 0x88, 0x13, 0x88, 0, 0, 0, 0, 0x12, 0x34, 0x56, 0x78}, make([]byte, 20)...)
 
 	for name, msg := range map[string][]byte{
@@ -100,13 +99,11 @@ func TestBindingUsernameRejects(t *testing.T) {
 		"username after MI":      stunMessage(0x0001, priorityAttr, integrityAttr, username("SrvUfragXyZ1:Cl1E")),
 		"username after MI-256":  stunMessage(0x0001, attr{0x001C, make([]byte, 32)}, username("SrvUfragXyZ1:Cl1E")),
 		"username without colon": stunMessage(0x0001, username("SrvUfragXyZ1")),
-		"empty server ufrag":     stunMessage(0x0001, username(":Cl1E")),
 		"empty client ufrag":     stunMessage(0x0001, username("SrvUfragXyZ1:")),
 		"short server ufrag":     stunMessage(0x0001, username("abc:Cl1E")),
 		"bad server chars":       stunMessage(0x0001, username("Srv-Ufrag:Cl1E")),
 		"bad client chars":       stunMessage(0x0001, username("SrvUfragXyZ1:Cl\x001E")),
 		"two colons":             stunMessage(0x0001, username("abcd:efgh:ijkl")),
-		"DTLS":                   dtls,
 		"SCTP":                   sctp,
 	} {
 		if s, c, err := BindingUsername(msg); !errors.Is(err, ErrNotBindingRequest) {

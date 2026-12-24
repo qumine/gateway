@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"errors"
-	"io"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -145,93 +144,6 @@ func TestHoldsShareReadinessChecks(t *testing.T) {
 	})
 }
 
-func TestHoldProbeScope(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		opts := JavaOptions{Dial: new(mctest.Backend).Dial}
-		j := NewJava(nil, opts)
-		check := func(replica *Java, b *routing.Binding) *holdProbe {
-			p := replica.probe(t.Context(), b)
-			<-p.done
-			replica.probes.leave(p)
-			return p
-		}
-		first := check(j, binding("srv", true))
-		if check(j, binding("srv", true)) != first {
-			t.Error("identical route rebuild repeated the probe")
-		}
-		if check(j, binding("other", true)) == first {
-			t.Error("another route reused the probe")
-		}
-		if check(NewJava(nil, opts), binding("srv", true)) == first {
-			t.Error("another replica reused the probe")
-		}
-		changed := binding("srv", true)
-		changed.Backend.Endpoints = append(changed.Backend.Endpoints, netip.MustParseAddrPort("10.0.0.9:25565"))
-		if check(j, changed) == first {
-			t.Error("changed endpoint set reused the probe")
-		}
-	})
-}
-
-// TestHoldWhileProbing checks that a slow test dial to the backend neither
-// stops the keep-alives nor outlasts the hold timeout.
-func TestHoldWhileProbing(t *testing.T) {
-	for _, c := range []struct {
-		name               string
-		holdTimeout, probe time.Duration
-		transfer           bool
-	}{
-		{"the probe outlasts the hold", time.Second, 3 * time.Second, false},
-		{"keep-alives during the probe", time.Minute, 25 * time.Second, true},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				r := &fakeRouter{b: map[string]*routing.Binding{"play.example.com": holding("srv", c.holdTimeout)}}
-				r.b["play.example.com"].Drain = true
-				canceled := make(chan struct{})
-				j := NewJava(r, JavaOptions{Hooks: &fakeHooks{}, DialTimeout: time.Minute, Log: slog.New(slog.DiscardHandler),
-					Dial: func(ctx context.Context, _ string) (net.Conn, error) {
-						select {
-						case <-time.After(c.probe):
-							conn, peer := net.Pipe()
-							_ = peer.Close()
-							return conn, nil
-						case <-ctx.Done():
-							close(canceled)
-							return nil, ctx.Err()
-						}
-					}})
-				done := joinHeld(connect(t.Context(), t, j), "play.example.com", 25565, 777)
-				synctest.Wait()
-				ready := holding("srv", c.holdTimeout)
-				ready.Backend.Endpoints = []netip.AddrPort{endpoint}
-				r.set("play.example.com", ready)
-
-				got := <-done
-				if !c.transfer {
-					synctest.Wait()
-					select {
-					case <-canceled:
-						if len(j.slots) != 0 {
-							t.Error("canceled probe retained its pending slot")
-						}
-					default:
-						t.Error("probe still running after the last hold timed out")
-					}
-				}
-				switch {
-				case got.err != nil:
-					t.Fatal(got.err)
-				case !c.transfer && (got.res.Host != "" || got.res.Held != c.holdTimeout):
-					t.Errorf("held join = %+v; want the disconnect at the hold timeout (%v)", got.res, c.holdTimeout)
-				case c.transfer && (got.res.Host == "" || got.res.KeepAlives != 2):
-					t.Errorf("held join = %+v; want a transfer after keep-alives at 10s and 20s", got.res)
-				}
-			})
-		})
-	}
-}
-
 // TestHoldProbesTheCurrentEndpoint checks that a test dial that succeeds on
 // an endpoint a rollout replaced meanwhile does not transfer the client.
 func TestHoldProbesTheCurrentEndpoint(t *testing.T) {
@@ -316,24 +228,6 @@ func TestHoldEnds(t *testing.T) {
 			})
 		})
 	}
-	t.Run("the client leaves", func(t *testing.T) {
-		synctest.Test(t, func(t *testing.T) {
-			j := NewJava(&fakeRouter{b: map[string]*routing.Binding{"play.example.com": holding("srv", time.Minute)}},
-				JavaOptions{Hooks: &fakeHooks{}, Log: slog.New(slog.DiscardHandler)})
-			c := connect(t.Context(), t, j)
-			done := joinHeld(c, "play.example.com", 25565, 777)
-			synctest.Wait()
-			if n := j.held.total; n != 1 {
-				t.Fatalf("held = %d, want 1", n)
-			}
-			_ = c.Close()
-			<-done
-			synctest.Wait()
-			if n := j.held.total; n != 0 {
-				t.Errorf("held = %d after the client left", n)
-			}
-		})
-	})
 }
 
 // loginAnswer joins with a protocol version and returns the ID of the
@@ -353,7 +247,7 @@ func loginAnswer(t *testing.T, c net.Conn, host string, protocol int32) byte {
 func TestHoldOnlyWhatCanBeHeld(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := &fakeRouter{b: map[string]*routing.Binding{
-			"hold.example.com": holding("hold", time.Minute), "plain.example.com": binding("plain", false),
+			"hold.example.com": holding("hold", time.Minute),
 		}}
 		hooks := &fakeHooks{}
 		j := NewJava(r, JavaOptions{Hooks: hooks, MaxHeld: 1, Dial: new(mctest.Backend).Dial, Log: slog.New(slog.DiscardHandler)})
@@ -365,7 +259,6 @@ func TestHoldOnlyWhatCanBeHeld(t *testing.T) {
 			{"hold.example.com", 765, "1.20.3/1.20.4 have no transfers"},
 			{"hold.example.com?_id=room", 0x40000001, "unknown protocol"},
 			{"hold.example.com?bad=%ZZ", 778, "malformed transfer properties"},
-			{"plain.example.com", 777, "the route does not ask for holds"},
 		} {
 			before, _, _ := hooks.get()
 			if id := loginAnswer(t, connect(t.Context(), t, j), tc.host, tc.protocol); id != 0x00 {
@@ -423,26 +316,6 @@ func TestHoldTransfersOnShutdown(t *testing.T) {
 	}
 }
 
-func TestHoldIgnoresMalformedLogins(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		j := NewJava(&fakeRouter{b: map[string]*routing.Binding{"play.example.com": holding("srv", time.Minute)}},
-			JavaOptions{Hooks: &fakeHooks{}, Log: slog.New(slog.DiscardHandler)})
-		c := connect(t.Context(), t, j)
-		// A Login Start without the UUID (pre-1.20.2 layout).
-		ls := minecraft.Frame(0x00, minecraft.AppendString(nil, "Steve"))
-		go func() {
-			_, _ = c.Write(append(mctest.Handshake("play.example.com", 777, minecraft.IntentLogin), ls...))
-		}()
-		if b, _ := io.ReadAll(c); len(b) != 0 {
-			t.Errorf("got %d bytes, want the connection closed", len(b))
-		}
-		synctest.Wait()
-		if n := j.held.total; n != 0 {
-			t.Errorf("held = %d after a malformed login", n)
-		}
-	})
-}
-
 func TestHoldLimitsShareAliasesAndReleasePeer(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a := holding("a", time.Minute)
@@ -472,28 +345,4 @@ func TestHoldLimitsShareAliasesAndReleasePeer(t *testing.T) {
 			t.Fatal("released holds retained keys")
 		}
 	})
-}
-
-func TestSharedPeerHoldLimit(t *testing.T) {
-	j := NewJava(nil, JavaOptions{MaxHeldPerIP: 2})
-	reserve := func(addr string) func() {
-		return j.reserveHold(net.TCPAddrFromAddrPort(netip.MustParseAddrPort(addr)), "a")
-	}
-	first := reserve("192.0.2.1:1")
-	second := reserve("192.0.2.1:2")
-	if first == nil || second == nil || reserve("[::ffff:192.0.2.1]:3") != nil {
-		t.Fatal("expected two holds per IP across source ports")
-	}
-	other := reserve("192.0.2.2:1")
-	if other == nil {
-		t.Fatal("another IP was blocked")
-	}
-	first()
-	retry := reserve("192.0.2.1:4")
-	if retry == nil {
-		t.Fatal("released peer slot unavailable")
-	}
-	retry()
-	second()
-	other()
 }

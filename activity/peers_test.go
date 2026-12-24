@@ -1,14 +1,21 @@
 package activity
 
 import (
+	"context"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	coordinationv1 "k8s.io/api/coordination/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	leases "github.com/qumine/gateway/replica"
+	"github.com/qumine/gateway/routing"
 )
 
 func TestPeerActivityExpires(t *testing.T) {
@@ -46,5 +53,39 @@ func TestPeerActivityExpires(t *testing.T) {
 		tick(4, 1)
 		renew(string(ref.UID))
 		tick(5, 2)
+	})
+}
+
+// TestUnreportedActivity: while the writes of a route with a player online
+// fail, the replica hints the route to its peers, so their idle reports
+// cannot let the server stop. The hint ends with the first write.
+func TestUnreportedActivity(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const interval = 30 * time.Second
+		var failing atomic.Bool
+		failing.Store(true)
+		c := interceptor.NewClient(cluster(&metav1.Duration{Duration: interval}), interceptor.Funcs{SubResourcePatch: func(ctx context.Context,
+			c client.Client, sub string, obj client.Object, patch client.Patch, opts ...client.SubResourcePatchOption) error {
+			if failing.Load() {
+				return apierrors.NewServiceUnavailable("try again")
+			}
+			return c.SubResource(sub).Patch(ctx, obj, patch, opts...)
+		}})
+		counters := replica(t, c)
+		counters.Sync(&routing.Snapshot{Bindings: map[types.NamespacedName]*routing.Binding{
+			ref.NamespacedName: {Route: ref, ActivityInterval: interval}}})
+		defer counters.SessionCounted(ref)()
+		synctest.Wait()
+		if hint := counters.UnreportedActivity(); hint != string(ref.UID) {
+			t.Fatalf("hint = %q while the writes fail, want the route's UID", hint)
+		}
+		failing.Store(false)
+		synctest.Sleep(interval)
+		if hint := counters.UnreportedActivity(); hint != "" {
+			t.Errorf("hint = %q after a write succeeded, want none", hint)
+		}
+		if a := status(t, c).Activity; a == nil || a.ActiveSequence == 0 {
+			t.Errorf("activity = %+v, want the player's session reported", a)
+		}
 	})
 }

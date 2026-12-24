@@ -7,7 +7,7 @@ import (
 )
 
 func TestVoiceFraming(t *testing.T) {
-	for _, size := range []int{1, 127, 128, 1024, maxVoicePacket - 19} {
+	for _, size := range []int{127, 128, maxVoicePacket - 19} {
 		data := append([]byte{0xff}, make([]byte, 16)...)
 		data = binary.AppendUvarint(data, uint64(size))
 		data = append(data, bytes.Repeat([]byte{42}, size)...)

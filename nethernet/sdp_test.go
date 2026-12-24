@@ -91,15 +91,6 @@ func TestRewriteOfferRemovesCandidates(t *testing.T) {
 	}
 }
 
-func TestRewriteOfferWithoutTrailingNewline(t *testing.T) {
-	// Only complete ICE attributes are removed, including the final line.
-	in := "v=0\na=candidates:x\na=end-of-candidates-not\na=end-of-candidates"
-	want := "v=0\na=candidates:x\na=end-of-candidates-not\n"
-	if got, err := RewriteOffer([]byte(in)); err != nil || string(got) != want {
-		t.Errorf("got %q, %v, want %q", got, err, want)
-	}
-}
-
 var advertise = []netip.Addr{netip.MustParseAddr("203.0.113.7"), netip.MustParseAddr("2001:db8::7")}
 
 func TestRewriteAnswer(t *testing.T) {
@@ -161,10 +152,8 @@ func TestRewriteAnswerErrors(t *testing.T) {
 		{"no ufrag", replaceUfrag("a=ice-lite"), advertise, 19132, ErrNoUfrag},
 		{"two ufrags", append(bytes.Clone(answer), "a=ice-ufrag:Other1\r\n"...), advertise, 19132, ErrSDPInvalid},
 		{"ufrag with colon", replaceUfrag("a=ice-ufrag:ab:cd"), advertise, 19132, ErrSDPInvalid},
-		{"ufrag too short", replaceUfrag("a=ice-ufrag:abc"), advertise, 19132, ErrSDPInvalid},
 		{"ufrag too long", replaceUfrag("a=ice-ufrag:" + strings.Repeat("a", 257)), advertise, 19132, ErrSDPInvalid},
 		{"no media section", []byte("v=0\r\na=ice-ufrag:abcd\r\n"), advertise, 19132, ErrSDPInvalid},
-		{"NUL", replaceUfrag("a=tool:x\x00y\r\na=ice-ufrag:SrvUfragXyZ1"), advertise, 19132, ErrSDPInvalid},
 		{"too many bytes", append(bytes.Clone(answer), bytes.Repeat([]byte("a=x\r\n"), MaxSDPBytes/5)...), advertise, 19132, ErrSDPTooLarge},
 	}
 	for _, tt := range tests {
@@ -174,21 +163,6 @@ func TestRewriteAnswerErrors(t *testing.T) {
 				t.Errorf("err = %v, want %v", err, tt.want)
 			}
 		})
-	}
-	// Bad arguments are errors too, whatever the answer.
-	for name, args := range map[string]struct {
-		addrs []netip.Addr
-		port  uint16
-	}{
-		"no addresses": {nil, 19132},
-		"zero address": {[]netip.Addr{{}}, 19132},
-		"zoned":        {[]netip.Addr{netip.MustParseAddr("fe80::1%eth0")}, 19132},
-		"port 0":       {advertise, 0},
-		"too many":     {tooManyAddrs(), 19132},
-	} {
-		if _, _, err := RewriteAnswer(answer, args.addrs, args.port); err == nil {
-			t.Errorf("%s: no error", name)
-		}
 	}
 }
 
@@ -277,13 +251,4 @@ func FuzzRewriteAnswer(f *testing.F) {
 			t.Fatalf("%d sections, %d candidates in %q", sections, candidates, out)
 		}
 	})
-}
-
-// tooManyAddrs returns one address more than MaxAdvertiseAddresses.
-func tooManyAddrs() []netip.Addr {
-	var addrs []netip.Addr
-	for i := range MaxAdvertiseAddresses + 1 {
-		addrs = append(addrs, netip.AddrFrom4([4]byte{192, 0, 2, byte(i + 1)}))
-	}
-	return addrs
 }

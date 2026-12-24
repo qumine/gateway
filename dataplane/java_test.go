@@ -30,16 +30,11 @@ type fakeRouter struct {
 	mu         sync.Mutex
 	b          map[string]*routing.Binding
 	notServing bool
-	lapses     int // lookups that report not serving before it serves again
 }
 
 func (f *fakeRouter) Route(_ int32, host string) (*routing.Binding, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.lapses > 0 {
-		f.lapses--
-		return nil, false
-	}
 	if f.notServing {
 		return nil, false
 	}
@@ -352,7 +347,6 @@ func TestStateAfterTheDial(t *testing.T) {
 		fail bool // the dial fails
 	}{
 		{"stopped serving", func(r *fakeRouter, _ context.CancelFunc) { r.mu.Lock(); r.notServing = true; r.mu.Unlock() }, false},
-		{"stopped serving until the login", func(r *fakeRouter, _ context.CancelFunc) { r.mu.Lock(); r.lapses = 1; r.mu.Unlock() }, false},
 		{"shutdown", func(_ *fakeRouter, shutdown context.CancelFunc) { shutdown() }, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {

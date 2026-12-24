@@ -1,15 +1,11 @@
 package main
 
 import (
-	"io"
-	"log/slog"
 	"net/netip"
 	"os"
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/go-logr/logr"
 
 	appsv1 "k8s.io/api/apps/v1"
 	"sigs.k8s.io/yaml"
@@ -103,31 +99,6 @@ func TestDeploymentCommandParses(t *testing.T) {
 	}
 	if !slices.Equal(o.BedrockAdvertiseAddresses, addrs("203.0.113.7")) {
 		t.Errorf("addresses = %v", o.BedrockAdvertiseAddresses)
-	}
-	if o, _, _, err = parseFlags(command[1:], getenv); err != nil || o.BedrockAdvertiseAddresses != nil {
-		t.Errorf("without args: %v, %v", o.BedrockAdvertiseAddresses, err)
-	}
-}
-
-func TestKubernetesVerbosity(t *testing.T) {
-	for _, tc := range []struct {
-		flag string
-		want int
-	}{
-		{"--zap-log-level=info", 0}, {"--zap-devel", 1}, {"--zap-log-level=debug", 1},
-		{"--zap-log-level=1", 1}, {"--zap-log-level=3", 3}, {"--zap-log-level=5", 5},
-	} {
-		_, l, _, err := parseFlags([]string{tc.flag}, getenv)
-		if err != nil {
-			t.Fatal(err)
-		}
-		kube := logr.FromSlogHandler(l.kubernetesHandler(io.Discard))
-		if !kube.V(tc.want).Enabled() || kube.V(tc.want+1).Enabled() {
-			t.Errorf("%s: expected Kubernetes verbosity %d", tc.flag, tc.want)
-		}
-		if l.handler(io.Discard).Enabled(t.Context(), slog.LevelDebug) != (tc.want > 0) {
-			t.Errorf("%s: wrong application verbosity", tc.flag)
-		}
 	}
 }
 

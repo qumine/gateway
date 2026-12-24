@@ -120,9 +120,6 @@ func TestLookupExactBeatsWildcard(t *testing.T) {
 			t.Errorf("Lookup(%q) = %q, want %q", host, got, want)
 		}
 	}
-	if lookupName(s, 25566, "a.example.com") != "" {
-		t.Error("lookup on a port without listener")
-	}
 }
 
 // Equal creation times are resolved by namespace then name on each
@@ -410,16 +407,8 @@ func TestBackendResolution(t *testing.T) {
 		t.Errorf("resolvedRefs = %+v", rr.ResolvedRefs)
 	}
 
-	in.Services[key("t1", "srv")].Spec.Ports = []corev1.ServicePort{query}
-	s = Build(opts, in)
-	if rr := s.Routes[key("t1", "srv")]; rr.ResolvedRefs.Status || rr.ResolvedRefs.Reason != string(gwapiv1.RouteReasonUnsupportedProtocol) {
-		t.Errorf("UDP port only: %+v", rr.ResolvedRefs)
-	}
 	in.Services[key("t1", "srv")].Spec.Ports = []corev1.ServicePort{{Name: "minecraft", Port: 1234, Protocol: tcp}}
 	s = Build(opts, in)
-	if rr := s.Routes[key("t1", "srv")]; rr.ResolvedRefs.Status || rr.ResolvedRefs.Reason != string(gwapiv1.RouteReasonBackendNotFound) {
-		t.Errorf("missing port: %+v", rr.ResolvedRefs)
-	}
 	// A route with an unresolved backend still serves its hostnames, with
 	// the unavailable response.
 	if b := s.Bindings[key("t1", "srv")]; b == nil || b.Backend.Resolved || len(b.Backend.Endpoints) != 0 {

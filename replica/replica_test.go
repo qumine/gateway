@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"slices"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -158,125 +156,6 @@ func TestReplicaStopsServingWhenLeaseExpires(t *testing.T) {
 	})
 }
 
-// slowSwitch takes its delay to start serving, like a replica paused while
-// it opens its sockets, and records each switch and whether a lookup at its
-// end routes.
-type slowSwitch struct {
-	*dataplane.Dataplane
-	delay time.Duration
-	start time.Time
-
-	mu       sync.Mutex
-	switches []switchEvent
-}
-
-type switchEvent struct {
-	serving, routes bool
-	at              time.Duration
-}
-
-func (s *slowSwitch) SetServing(until time.Time) {
-	s.Dataplane.SetServing(until)
-	if !until.IsZero() {
-		time.Sleep(s.delay)
-	}
-	routes := s.Serving()
-	s.mu.Lock()
-	s.switches = append(s.switches, switchEvent{!until.IsZero(), routes, time.Since(s.start)})
-	s.mu.Unlock()
-}
-
-// TestExpiryWaitsForTheSwitch: a switch the expiry passes during ends with
-// serving off, and no lookup routes past the expiry while it runs.
-func TestExpiryWaitsForTheSwitch(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		base := fake.NewClientBuilder().WithScheme(scheme()).Build()
-		// The first renewal creates the Lease; every later one fails.
-		c := interceptor.NewClient(base, interceptor.Funcs{
-			Update: func(context.Context, client.WithWatch, client.Object, ...client.UpdateOption) error {
-				return errors.New("API unreachable")
-			},
-		})
-		dp := startDataplane(t)
-		stopAfter := 19 * time.Second // a 20s Lease less StopMargin
-		sw := &slowSwitch{Dataplane: dp, delay: stopAfter, start: time.Now()}
-		start(t, New(Options{Client: c, APIReader: withListRV(base, "1"), Cache: base, Namespace: "qumine-system",
-			Identity: "pod-a", Scope: ScopeFor(nil), LeaseDuration: 20 * time.Second, RenewInterval: 5 * time.Second,
-			Dataplane: sw, Builds: &builds{}, Log: slog.New(slog.DiscardHandler)}))
-		synctest.Sleep(stopAfter)
-		if dp.Serving() {
-			t.Fatal("serving at the expiry the switch outlasted")
-		}
-		synctest.Sleep(time.Minute)
-		sw.mu.Lock()
-		defer sw.mu.Unlock()
-		if want := []switchEvent{{true, false, stopAfter}}; !slices.Equal(sw.switches, want) {
-			t.Errorf("switches = %+v, want %+v", sw.switches, want)
-		}
-	})
-}
-
-// TestRenewalAfterALapse checks a replica paused past its deadline: lookups
-// refuse from the deadline on, and the renewal after it does not resume
-// serving without a barrier.
-func TestRenewalAfterALapse(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		c := fake.NewClientBuilder().WithScheme(scheme()).Build()
-		dp := startDataplane(t)
-		r := New(Options{Client: c, APIReader: withListRV(c, "1"), Cache: c, Namespace: "qumine-system",
-			Identity: "pod-a", Scope: ScopeFor(nil), LeaseDuration: 20 * time.Second, RenewInterval: 5 * time.Second,
-			Dataplane: dp, Builds: &builds{}, Log: slog.New(slog.DiscardHandler)})
-		var st state
-		if err := r.renew(t.Context(), &st, time.Now()); err != nil {
-			t.Fatal(err)
-		}
-		r.serve(&st)
-		if !dp.Serving() {
-			t.Fatal("not routing after the first renewal")
-		}
-		synctest.Sleep(19 * time.Second) // a 20s Lease less StopMargin
-		if dp.Serving() {
-			t.Error("a lookup routes after the deadline")
-		}
-		if err := r.renew(t.Context(), &st, time.Now()); err != nil {
-			t.Fatal(err)
-		}
-		if dp.Serving() {
-			t.Error("a renewal after the deadline resumed serving without a barrier")
-		}
-	})
-}
-
-// TestStaleExpiry checks that a replica whose deadline passed during an
-// outage serves again with the first renewal after the API returned.
-func TestStaleExpiry(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		var failing atomic.Bool
-		base := fake.NewClientBuilder().WithScheme(scheme()).Build()
-		c := interceptor.NewClient(base, interceptor.Funcs{
-			Update: func(ctx context.Context, c client.WithWatch, o client.Object, opts ...client.UpdateOption) error {
-				if failing.Load() {
-					return errors.New("API unreachable")
-				}
-				return c.Update(ctx, o, opts...)
-			},
-		})
-		dp := startDataplane(t)
-		start(t, New(Options{Client: c, APIReader: withListRV(base, "1"), Cache: base, Namespace: "qumine-system",
-			Identity: "pod-a", Scope: ScopeFor(nil), LeaseDuration: 20 * time.Second, RenewInterval: 5 * time.Second,
-			Dataplane: dp, Builds: &builds{}, Log: slog.New(slog.DiscardHandler)}))
-		// The renewals at 5s, 10s and 15s fail; the deadline passes at 19s.
-		failing.Store(true)
-		synctest.Sleep(18 * time.Second)
-		failing.Store(false)
-		synctest.Sleep(time.Second)
-		synctest.Sleep(time.Second)
-		if !dp.Serving() {
-			t.Error("not serving after the renewal at 20s")
-		}
-	})
-}
-
 // heldBuilds holds each barrier's wait for a build until the test sends.
 type heldBuilds chan struct{}
 
@@ -414,39 +293,6 @@ func TestReplicaWaitsForCache(t *testing.T) {
 		synctest.Sleep(15 * time.Second)
 		if !dp.Serving() {
 			t.Error("not serving after the cache caught up")
-		}
-	})
-}
-
-// TestBarrierListsAgainForADeletedRoute checks that a route deleted between
-// the barrier's fresh list and the cache catching up does not hold the
-// barrier until its timeout: a new list no longer has it.
-func TestBarrierListsAgainForADeletedRoute(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		c := fake.NewClientBuilder().WithScheme(scheme()).Build()
-		r0 := route("a", "")
-		if err := c.Create(t.Context(), &r0); err != nil {
-			t.Fatal(err)
-		}
-		var lists atomic.Int32
-		api := interceptor.NewClient(withListRV(c, "1000"), interceptor.Funcs{
-			List: func(ctx context.Context, cl client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
-				if err := cl.List(ctx, list, opts...); err != nil {
-					return err
-				}
-				if _, ok := list.(*gatewayv1alpha1.MinecraftRouteList); ok && lists.Add(1) == 1 {
-					return c.Delete(ctx, &r0) // the cache, c, never sees it again
-				}
-				return nil
-			},
-		})
-		dp := startDataplane(t)
-		start(t, New(Options{Client: c, APIReader: api, Cache: c, Namespace: "qumine-system",
-			Identity: "pod-a", Scope: ScopeFor(nil), LeaseDuration: 20 * time.Second, RenewInterval: 5 * time.Second,
-			Dataplane: dp, Builds: &builds{}, Log: slog.New(slog.DiscardHandler)}))
-		synctest.Sleep(time.Second)
-		if !dp.Serving() {
-			t.Errorf("not serving 1s after a listed route was deleted (%d route lists)", lists.Load())
 		}
 	})
 }

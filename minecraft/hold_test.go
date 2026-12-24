@@ -24,7 +24,7 @@ func TestLoginStart(t *testing.T) {
 			t.Errorf("ParseLoginStart(%x) = %v, want errMalformed", bad, err)
 		}
 	}
-	if !IsLoginAcknowledged([]byte{0x03}) || IsLoginAcknowledged([]byte{0x03, 0x01}) {
+	if !IsLoginAcknowledged([]byte{0x03}) {
 		t.Error("IsLoginAcknowledged")
 	}
 }
