@@ -65,7 +65,7 @@ make lint verify vet gateway-build chart bundle
 make test
 ```
 
-`make test` downloads isolated API server and etcd binaries for Kubernetes 1.36. A bare `go test ./...` skips envtest without `KUBEBUILDER_ASSETS`. CI runs the full race suite on 1.36 and repeats the API server tests on 1.35 and 1.37. Use `make test-compat ENVTEST_K8S_VERSION=1.35.x` to reproduce a compatibility run. Include new suites that depend on Kubernetes in the `test-compat` package list.
+`make test` downloads isolated API server and etcd binaries for Kubernetes 1.36. A bare `go test ./...` skips envtest without `KUBEBUILDER_ASSETS`. CI runs the full race suite on 1.36 and repeats the API server tests on 1.35 and 1.37. Use `make test-compat ENVTEST_K8S_VERSION=1.35.x` to reproduce a compatibility run. Put new tests that need the Kubernetes API server in the root package, which shares one server and runs in `test-compat`.
 
 Regenerate CRDs, DeepCopy methods and RBAC from their Go declarations with `make generate manifests`. Review generated changes and include them in the same pull request. `make verify` checks for drift.
 

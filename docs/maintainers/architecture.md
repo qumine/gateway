@@ -152,7 +152,7 @@ The image build uses the host Go cache. Make and GoReleaser cross-compile static
 
 The Bedrock tests use an `httptest` backend. One test sends signaling and media over loopback TCP and UDP and checks that an active session survives listener removal and reattachment. The protocol, relay, replica, status and activity tests use in-memory connections and a fake clock (`testing/synctest`) to check timeouts, keep-alives, lease expiry and wake requests.
 
-The envtest suite runs the gateway against an isolated Kubernetes API server, real sockets and a fake backend. It installs the CRDs from `charts/gateway/crds` and the GatewayClass and Gateway CRDs from Gateway API. Kubernetes 1.35 is the minimum supported version.
+The envtest suite runs the gateway against an isolated Kubernetes API server, real sockets and a fake backend. It installs the CRDs from `charts/gateway/crds` and the GatewayClass and Gateway CRDs from Gateway API. The CRD schema, default and validation tests in `crd_test.go` share that server. Kubernetes 1.35 is the minimum supported version.
 
 The suite checks that
 

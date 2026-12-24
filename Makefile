@@ -33,10 +33,10 @@ lint:
 	if [ -n "$$files" ]; then printf 'Run gofmt on these files:\n%s\n' "$$files"; exit 1; fi
 	golangci-lint run --build-tags=holdreports ./...
 
-# The full suite runs once. Only packages that start a Kubernetes API
-# server need to repeat on the other supported versions.
+# The full suite runs once. Only the root package starts a Kubernetes API
+# server, so only it needs to repeat on the other supported versions.
 TEST_PACKAGES := ./...
-test-compat: TEST_PACKAGES := . ./api/test
+test-compat: TEST_PACKAGES := .
 .PHONY: test-1.35 test-1.37
 test-1.35 test-1.37:
 	$(MAKE) test-compat ENVTEST_K8S_VERSION=$(@:test-%=%).x
