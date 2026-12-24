@@ -7,6 +7,8 @@ import (
 	gwapiv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
+const voiceCaveat = "Hostname predicts listener attachment only. Voice UDP uses registrations. Live subscriptions, registrations and audio delivery are unknown. Voice never wakes or holds."
+
 // Keep endpoint addresses and raw Kubernetes objects out of both formats.
 type prediction struct {
 	Host             string               `json:"host"`
@@ -50,6 +52,14 @@ type backendPrediction struct {
 	WakeOnDiscovery bool                         `json:"wakeOnDiscovery"`
 	WakePolicy      string                       `json:"wakePolicy,omitempty"`
 	Hold            string                       `json:"hold"`
+}
+
+type voicePrediction struct {
+	BridgePairs  int    `json:"readyBridgePairs"`
+	JavaPort     int32  `json:"javaPort"`
+	JavaResolved bool   `json:"javaResolved"`
+	JavaMessage  string `json:"javaMessage,omitempty"`
+	JavaReady    int    `json:"javaReadyEndpoints"`
 }
 
 type parentPrediction struct {

@@ -28,7 +28,7 @@ import (
 	"github.com/qumine/gateway/routing"
 )
 
-type explainQuery struct {
+type query struct {
 	opts           routing.Options
 	host           string
 	protocol       gwapiv1.ProtocolType
@@ -40,8 +40,8 @@ type explainQuery struct {
 	leaseNamespace string
 }
 
-func parseExplain(command string, args []string) (explainQuery, error) {
-	var q explainQuery
+func parse(command string, args []string) (query, error) {
+	var q query
 	fs := flag.NewFlagSet(command, flag.ContinueOnError)
 	fs.Usage = func() {
 		fmt.Fprintf(fs.Output(), "Usage: %s HOST [flags]\nPredict routing from Kubernetes without connecting to game servers.\n", fs.Name())
@@ -112,7 +112,7 @@ func parseExplain(command string, args []string) (explainQuery, error) {
 
 // Run explains a hostname and returns the command exit code.
 func Run(command string, args []string) int {
-	q, err := parseExplain(command, args)
+	q, err := parse(command, args)
 	if errors.Is(err, flag.ErrHelp) {
 		return 0
 	}
@@ -127,7 +127,7 @@ func Run(command string, args []string) int {
 	return 0
 }
 
-func (q explainQuery) run(out io.Writer) error {
+func (q query) run(out io.Writer) error {
 	cfg, err := config.GetConfig()
 	if err != nil {
 		return err
@@ -144,7 +144,7 @@ func (q explainQuery) run(out io.Writer) error {
 	return q.explain(out, *in, reader)
 }
 
-func (q explainQuery) explain(out io.Writer, in routing.Input, reader client.Reader) error {
+func (q query) explain(out io.Writer, in routing.Input, reader client.Reader) error {
 	d := q.predict(in)
 	if q.replicas {
 		evidence, err := q.readReplicas(context.Background(), reader, d.rv)
@@ -160,7 +160,7 @@ func (q explainQuery) explain(out io.Writer, in routing.Input, reader client.Rea
 	return nil
 }
 
-func (q explainQuery) predict(in routing.Input) prediction {
+func (q query) predict(in routing.Input) prediction {
 	s := routing.Build(q.opts, in)
 	d := prediction{Host: q.host, Protocol: q.protocol, Port: q.port, Scope: "all managed Gateways", Bedrock: q.opts.Bedrock}
 	if q.opts.Gateway != nil {
@@ -217,7 +217,7 @@ func (q explainQuery) predict(in routing.Input) prediction {
 		for _, parent := range s.Routes[b.Route.NamespacedName].Parents {
 			gw, _ := routing.ParentGateway(parent.Ref, r.Namespace)
 			if gw == p.Gateway && slices.Contains(parent.Ports, q.port) && (parent.Ref.SectionName == nil || *parent.Ref.SectionName == listener.Name) {
-				d.Parents = append(d.Parents, explainAck(r, parent.Ref))
+				d.Parents = append(d.Parents, observedParent(r, parent.Ref))
 			}
 		}
 		break
@@ -225,7 +225,7 @@ func (q explainQuery) predict(in routing.Input) prediction {
 	return d
 }
 
-func (q explainQuery) backend(r *api.MinecraftRoute, b *routing.Binding) *backendPrediction {
+func (q query) backend(r *api.MinecraftRoute, b *routing.Binding) *backendPrediction {
 	be, port := b.Backend, r.Spec.BackendRef.Port
 	bedrock := q.protocol == api.ListenerProtocolBedrock
 	if q.protocol == api.ListenerProtocolVoice {
@@ -269,7 +269,7 @@ func (q explainQuery) backend(r *api.MinecraftRoute, b *routing.Binding) *backen
 	return d
 }
 
-func explainAck(r *api.MinecraftRoute, ref gwapiv1.ParentReference) parentPrediction {
+func observedParent(r *api.MinecraftRoute, ref gwapiv1.ParentReference) parentPrediction {
 	d := parentPrediction{Ref: ref}
 	for _, p := range r.Status.Parents {
 		if p.ControllerName != api.ControllerName || !routing.SameParent(p.ParentRef, ref, r.Namespace) {

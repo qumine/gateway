@@ -10,12 +10,21 @@ Read the [quickstart](docs/quickstart.md) and the nearest tests. Check `git stat
 
 | Change | Start here | Important neighboring code |
 |---|---|---|
-| Listener or hostname selection | `routing/` | `api/gateway/v1alpha1/`, `status/` |
-| Java login, hold or transfer | `dataplane/`, `minecraft/` | `mctest/`, [hold notes](docs/maintainers/hold.md) |
-| Bedrock signaling or UDP sessions | `dataplane/bedrock.go`, `nethernet/` | `activity/`, `proxyproto/` |
+| Listener or hostname selection | `routing/` (`build.go`, then `listeners.go`, `routes.go`, `backend.go`) | `api/gateway/v1alpha1/`, `status/` |
+| Java login, hold or transfer | `dataplane/java.go`, `dataplane/hold.go`, `minecraft/` | `mctest/`, [hold notes](docs/maintainers/hold.md) |
+| Bedrock signaling or UDP sessions | `dataplane/bedrock_signaling.go`, `dataplane/bedrock_relay.go`, `nethernet/` | `activity/`, `proxyproto/` |
 | Simple Voice Chat | `dataplane/voice.go`, [voice notes](docs/maintainers/voice.md) | `routing/voice_test.go`, `hack/voice/` |
 | Join counters or route acknowledgement | `activity/`, `replica/`, `status/` | `gateway.go`, `gateway_test.go` |
-| Pod flags and permissions | `cmd/gateway/`, `rbac.go` | `config/`, `charts/gateway/` |
+| Replica options, startup and shutdown | `options.go`, `gateway.go`, `http.go` | `gateway_test.go` |
+| Routing diagnostics | `explain/` | `routing/`, `cmd/qumine-gateway/` |
+| Pod flags and permissions | `cmd/gateway/flags.go`, `rbac.go` | `config/`, `charts/gateway/` |
+
+## Code layout
+
+- Each package is one domain, one level below the root. Avoid `internal/`, `pkg/`, `utils/` and layer names such as `service/`.
+- Name a file after the one concern it holds. Split a file or function when it mixes concerns, not to reach a line count.
+- Keep binaries in `cmd/` to flags, logging setup and dispatch. Replica logic belongs in the root package or a domain package.
+- Use the standard library first: `testing` with table tests, `testing/synctest` for time, and small hand-written fakes. Define an interface where it is consumed, once something needs a second implementation.
 
 ## Invariants
 

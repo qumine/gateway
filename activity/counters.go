@@ -472,18 +472,35 @@ func (c *Counters) syncUnbound(ctx context.Context, rc *routeCounter) {
 	}
 }
 
+// increments are what one write adds to a route: the counts pending when it
+// started. More can arrive while it runs.
+type increments struct {
+	heartbeat            *heartbeat
+	wake, report, active int64
+}
+
 func (c *Counters) write(ctx context.Context, rc *routeCounter) {
 	ctx, cancel := context.WithTimeoutCause(ctx, writeTimeout, errWriteTimeout)
 	defer cancel()
 	c.mu.Lock()
-	h := rc.heartbeat
-	wake, report, active := rc.wake, rc.report, rc.activeInc
-	retrying, lastCode := !rc.retryAt.IsZero(), rc.lastCode
+	inc := increments{heartbeat: rc.heartbeat, wake: rc.wake, report: rc.report, active: rc.activeInc}
 	c.mu.Unlock()
+	wroteReport, err := c.patch(ctx, rc, inc)
+	if err != nil {
+		c.writeFailed(ctx, rc, inc, err)
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	rc.written(inc, wroteReport)
+}
 
-	var err error
-	var wroteReport int64
+// patch adds the increments to the route's status, retrying conflicts, and
+// returns the report sequence it wrote. Increments the route does not ask
+// for, or whose route is gone, are dropped without an error.
+func (c *Counters) patch(ctx context.Context, rc *routeCounter, inc increments) (int64, error) {
 	reader := c.opts.Cache
+	var err error
 	for range maxConflictRetries {
 		var r gatewayv1alpha1.MinecraftRoute
 		if err = reader.Get(ctx, rc.ref.NamespacedName, &r); err != nil {
@@ -491,82 +508,86 @@ func (c *Counters) write(ctx context.Context, rc *routeCounter) {
 		}
 		if r.UID != rc.ref.UID {
 			// A replacement with the same name must not inherit these counts.
-			c.done(rc, h, wake, report, active, 0)
-			return
+			return 0, nil
 		}
 		// Recheck after conflicts. A delayed tick cannot attest to a
 		// new generation or to a binding lost since the tick.
 		c.mu.Lock()
-		current := rc.heartbeat == h
+		current := rc.heartbeat == inc.heartbeat
 		c.mu.Unlock()
-		increment := report
-		if !current || r.Generation != h.generation || r.DeletionTimestamp != nil {
-			increment = 0
+		report := inc.report
+		if !current || r.Generation != inc.heartbeat.generation || r.DeletionTimestamp != nil {
+			report = 0
 		}
-		withActivity := r.Spec.ActivityReportInterval != nil && (increment > 0 || active > 0)
-		if wake == 0 && !withActivity {
-			break // the route does not ask for these increments
+		withActivity := r.Spec.ActivityReportInterval != nil && (report > 0 || inc.active > 0)
+		if inc.wake == 0 && !withActivity {
+			return 0, nil // the route does not ask for these increments
 		}
 		base := r.DeepCopy()
-		r.Status.WakeRequests += wake
+		r.Status.WakeRequests += inc.wake
+		var wroteReport int64
 		if withActivity {
 			if r.Status.Activity == nil {
 				r.Status.Activity = &gatewayv1alpha1.RouteActivity{}
 			}
-			h.advance(&r, increment)
-			r.Status.Activity.ActiveSequence += active
-			if increment > 0 {
+			inc.heartbeat.advance(&r, report)
+			r.Status.Activity.ActiveSequence += inc.active
+			if report > 0 {
 				wroteReport = r.Status.Activity.ReportSequence
 			}
 		}
 		err = c.opts.Client.Status().Patch(ctx, &r, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{}))
-		if apierrors.IsConflict(err) {
-			reader = c.opts.APIReader
-			continue
+		if err == nil {
+			return wroteReport, nil
 		}
-		break
+		if !apierrors.IsConflict(err) {
+			break
+		}
+		reader = c.opts.APIReader
 	}
 	if apierrors.IsNotFound(err) {
 		// The route disappeared before the read or the status patch.
-		c.done(rc, h, wake, report, active, 0)
+		return 0, nil
+	}
+	return 0, err
+}
+
+// writeFailed reports a failed write and schedules its retry.
+func (c *Counters) writeFailed(ctx context.Context, rc *routeCounter, inc increments, err error) {
+	code := statusCode(err)
+	c.mu.Lock()
+	repeated := !rc.retryAt.IsZero() && rc.lastCode == code
+	c.mu.Unlock()
+	// A write the stop cut short is made again, and is no failure of
+	// the route.
+	if !errors.Is(err, context.Canceled) {
+		if !repeated {
+			c.opts.Log.Error("writing route counters", "route", rc.ref.String(), "err", err)
+		}
+		if c.opts.WriteFailures != nil {
+			c.opts.WriteFailures.Inc()
+		}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	rc.lastCode = code
+	refused := code >= 400 && code < 500 && code != http.StatusRequestTimeout &&
+		code != http.StatusConflict && code != http.StatusTooManyRequests
+	if c.closed && refused {
+		// Retrying a refusal would only hold up the stop.
+		rc.written(inc, 0)
 		return
 	}
-	if err != nil {
-		// A write the stop cut short is made again, and is no failure of
-		// the route.
-		cut := errors.Is(err, context.Canceled)
-		code := statusCode(err)
-		if !cut {
-			if !retrying || lastCode != code {
-				c.opts.Log.Error("writing route counters", "route", rc.ref.String(), "err", err)
-			}
-			if c.opts.WriteFailures != nil {
-				c.opts.WriteFailures.Inc()
-			}
-		}
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		rc.lastCode = code
-		refused := code >= 400 && code < 500 && code != http.StatusRequestTimeout &&
-			code != http.StatusConflict && code != http.StatusTooManyRequests
-		if c.closed && refused {
-			// Retrying a refusal would only hold up the stop.
-			c.doneLocked(rc, h, wake, report, active, 0)
-			return
-		}
-		rc.writing = false
-		// Only a write left unanswered holds its slot for long; a fast
-		// failure is paced by retryAt alone.
-		rc.failed = rc.failed || errors.Is(context.Cause(ctx), errWriteTimeout)
-		wait := time.Second
-		if refused || code >= http.StatusInternalServerError {
-			rc.backoff = min(max(2*rc.backoff, time.Second), maxBackoff)
-			wait = rc.backoff
-		}
-		rc.retryAt = time.Now().Add(wait)
-		return
+	rc.writing = false
+	// Only a write left unanswered holds its slot for long; a fast
+	// failure is paced by retryAt alone.
+	rc.failed = rc.failed || errors.Is(context.Cause(ctx), errWriteTimeout)
+	delay := time.Second
+	if refused || code >= http.StatusInternalServerError {
+		rc.backoff = min(max(2*rc.backoff, time.Second), maxBackoff)
+		delay = rc.backoff
 	}
-	c.done(rc, h, wake, report, active, wroteReport)
+	rc.retryAt = time.Now().Add(delay)
 }
 
 // Transport errors have no API status and use the short retry delay.
@@ -578,18 +599,14 @@ func statusCode(err error) int32 {
 	return 0
 }
 
-func (c *Counters) done(rc *routeCounter, h *heartbeat, wake, report, active, wroteReport int64) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.doneLocked(rc, h, wake, report, active, wroteReport)
-}
-
-func (c *Counters) doneLocked(rc *routeCounter, h *heartbeat, wake, report, active, wroteReport int64) {
-	rc.wake -= wake
-	h.report -= report
-	rc.activeInc -= active
-	if report > 0 && wroteReport > h.reportBaseline {
-		h.reportBaseline = wroteReport
+// written takes off what a write added or dropped, and ends its retries.
+// Called under c.mu.
+func (rc *routeCounter) written(inc increments, wroteReport int64) {
+	rc.wake -= inc.wake
+	inc.heartbeat.report -= inc.report
+	rc.activeInc -= inc.active
+	if inc.report > 0 && wroteReport > inc.heartbeat.reportBaseline {
+		inc.heartbeat.reportBaseline = wroteReport
 	}
 	rc.writing = false
 	rc.failed = false

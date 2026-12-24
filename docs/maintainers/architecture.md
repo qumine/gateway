@@ -23,8 +23,10 @@
 | `replica` | Replica Lease, watermark and serving gate |
 | `status` | Status writer for routes, Gateways and GatewayClasses with the Programmed acknowledgement, and its leader election loop |
 | `activity` | Wake requests and activity counters |
-| root (`gateway.go`, `rbac.go`) | `New` and `Run`: the wiring and the ordered start and stop, shared by the binary and the envtest suite; RBAC markers |
-| `cmd/gateway` | The binary: flags |
+| `explain` | Read-only routing predictions from `routing.Build`, shared by both binaries |
+| root (`options.go`, `gateway.go`, `http.go`, `rbac.go`) | Replica options and validation; `New` and `Run`: the wiring and the ordered start and stop, shared by the binary and the envtest suite; metrics and probe endpoints; RBAC markers |
+| `cmd/gateway` | The gateway binary: flags and logging |
+| `cmd/qumine-gateway` | The diagnostics CLI |
 
 **Every replica** watches the cluster, builds snapshots and serves connections from its own cache. A new snapshot takes effect atomically for new connections. Sockets open and close at runtime as listeners change. Existing Java connections and Bedrock media sessions survive configuration changes. Voice checks the active snapshot on every packet.
 

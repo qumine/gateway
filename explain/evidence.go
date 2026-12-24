@@ -25,7 +25,7 @@ type leaseEvidence struct {
 	Port      string `json:"port"`
 }
 
-func (q explainQuery) readReplicas(ctx context.Context, reader client.Reader, rv string) (*replicaEvidence, error) {
+func (q query) readReplicas(ctx context.Context, reader client.Reader, rv string) (*replicaEvidence, error) {
 	var list coordinationv1.LeaseList
 	scope := replica.ScopeFor(q.opts.Gateway)
 	if err := reader.List(ctx, &list, client.InNamespace(q.leaseNamespace), client.MatchingLabels{replica.LabelReplicaScope: scope.Hash}); err != nil {

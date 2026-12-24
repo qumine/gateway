@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/qumine/gateway/internal/explain"
+	"github.com/qumine/gateway/explain"
 )
 
 var version = "dev"

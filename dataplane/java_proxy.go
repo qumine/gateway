@@ -2,14 +2,11 @@ package dataplane
 
 import (
 	"bufio"
-	"cmp"
 	"context"
 	"errors"
 	"io"
 	"log/slog"
-	"math/rand/v2"
 	"net"
-	"net/netip"
 	"sync"
 	"time"
 
@@ -19,50 +16,6 @@ import (
 	"github.com/qumine/gateway/proxyproto"
 	"github.com/qumine/gateway/routing"
 )
-
-// A random start spreads connections across ready endpoints. Each attempt
-// gets its own timeout. The index also identifies the paired Bedrock media
-// endpoint. Callers check route ownership again after dialing.
-func dialEndpoint(ctx context.Context, protocol string, endpoints []netip.AddrPort, timeout time.Duration, dial func(context.Context, string) (net.Conn, error)) (net.Conn, int, error) {
-	const maxDialTries = 2
-	start := rand.IntN(len(endpoints))
-	var err error
-	for i := range min(len(endpoints), maxDialTries) {
-		idx := (start + i) % len(endpoints)
-		dctx, cancel := context.WithTimeout(ctx, timeout)
-		var conn net.Conn
-		began := time.Now()
-		conn, err = dial(dctx, endpoints[idx].String())
-		cancel()
-		recordDial(protocol, began, err)
-		if err == nil {
-			return conn, idx, nil
-		}
-	}
-	return nil, 0, err
-}
-
-func dialTCP(ctx context.Context, address string) (net.Conn, error) {
-	var d net.Dialer
-	return d.DialContext(ctx, "tcp", address)
-}
-
-func unavailableMOTD(u *gatewayv1alpha1.UnavailableResponse, wakeAllowed bool) string {
-	if wakeAllowed && u.WakeOnJoin && u.SleepingMOTD != "" {
-		return string(u.SleepingMOTD)
-	}
-	return string(u.MOTD)
-}
-
-func disconnectMessage(b *routing.Binding, wakeAllowed bool) string {
-	if b == nil || b.Unavailable == nil {
-		return defaultDisconnectMessage
-	}
-	if u := b.Unavailable; wakeAllowed && u.WakeOnJoin && u.StartupMessage != "" {
-		return string(u.StartupMessage)
-	}
-	return cmp.Or(string(b.Unavailable.DisconnectMessage), defaultDisconnectMessage)
-}
 
 // halfCloseTimeout bounds how long one direction may stay open after the
 // other ended cleanly. Minecraft peers close both directions.
@@ -142,48 +95,4 @@ func endDirection(dst, src net.Conn, err error, abort func()) {
 		return
 	}
 	abort()
-}
-
-// Count only sessions that survive the initial delay. Java starts the
-// timer on Encryption Response, Bedrock when the relay binds a client.
-type countedSession struct {
-	hooks Hooks
-	route routing.RouteRef
-	delay time.Duration
-
-	mu      sync.Mutex
-	timer   *time.Timer
-	release func()
-	closed  bool
-}
-
-func (c *countedSession) start() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.closed || c.timer != nil {
-		return
-	}
-	c.timer = time.AfterFunc(c.delay, func() {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		if !c.closed {
-			c.release = c.hooks.SessionCounted(c.route)
-			countedConnections.Inc()
-		}
-	})
-}
-
-func (c *countedSession) close() {
-	c.mu.Lock()
-	c.closed = true
-	if c.timer != nil {
-		c.timer.Stop()
-	}
-	release := c.release
-	c.release = nil
-	c.mu.Unlock()
-	if release != nil {
-		countedConnections.Dec()
-		release()
-	}
 }
