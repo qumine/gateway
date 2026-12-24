@@ -1,15 +1,27 @@
 # Gateway CI and merge queue
 
-Pull requests and merge groups run the same two required CI checks with read-only tokens. To reproduce a failure locally, see [Running checks](../CONTRIBUTING.md#running-checks).
+Three workflows cover every change:
+
+| Workflow | Runs for | Jobs |
+| --- | --- | --- |
+| [Pull Request](../.github/workflows/pull-request.yml) | Pull requests and merge groups | `Lint`, `Test`, `Build`, `Docs` |
+| [Dev Release](../.github/workflows/dev-release.yml) | Pushes to `main`, weekly and manual runs | `Checks`, `Publish`, `Publish Docs`, `Test Minecraft` |
+| [Release](../.github/workflows/release.yml) | Version tags and their manual approval | `Checks`, `Rehearse`, `Publish`, `Announce` |
+
+`Checks` repeats the four pull request jobs before anything is published.
+
+## Required checks
+
+Pull requests and merge groups run the same four checks with read-only tokens. To reproduce a failure locally, see [Running checks](../CONTRIBUTING.md#running-checks).
 
 | Check | Coverage |
 | --- | --- |
-| `quality / Quality and integrity` | Action pins, clean module verification, workflow lint, Go lint, tidy, generated files, vet, build, chart, bundle and release configuration |
-| `Kubernetes race tests` | Full race suite with Kubernetes 1.36 plus the API server tests on 1.35 and 1.37 |
+| `Lint` | Action pins, clean module verification, workflow lint, Go lint, tidy, generated files and vet |
+| `Test` | Full race suite with Kubernetes 1.36 plus the API server tests on 1.35 and 1.37 |
+| `Build` | Gateway build, chart, install bundle, release configuration and release scripts |
+| `Docs` | Documentation site and its links |
 
-[Minecraft compatibility](../.github/workflows/minecraft.yml) checks upstream reports on relevant main pushes, weekly and on manual request. It downloads Mojang artifacts and stays outside the required checks. For a failing compatibility check, see the [protocol checks](maintainers/hold.md#checking-a-new-minecraft-release).
-
-The [documentation workflow](../.github/workflows/pages.yml) builds the site and checks links when a pull request changes a documentation source. It [publishes the site](../site/README.md#publish) from `main` independently of Gateway releases.
+`Test Minecraft` checks upstream reports on pushes to `main`, weekly and on manual request. It downloads Mojang artifacts, so it stays out of pull requests and does not hold back the development image. For a failing compatibility check, see the [protocol checks](maintainers/hold.md#checking-a-new-minecraft-release).
 
 ## How the merge queue works
 
@@ -19,4 +31,4 @@ Gateway squash-merges each PR, so the [PR title](../CONTRIBUTING.md#commits-and-
 
 ## Builds on main
 
-Check the merge group run for the revision that passed the queue. A protected branch can skip duplicate push checks. The documentation and development image workflows run separately.
+Dev Release runs the checks again on `main`, then publishes the development image and [the site](../site/README.md#publish). Pushes take turns, and a newer push replaces one that is still waiting.

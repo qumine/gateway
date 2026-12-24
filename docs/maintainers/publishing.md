@@ -4,7 +4,7 @@ The [release workflow](../../.github/workflows/release.yml) rehearses SSH-signed
 
 ## Development images
 
-The [main image workflow](../../.github/workflows/main-image.yml) updates `ghcr.io/qumine/gateway:main` on every push to `main`. A superseded run skips publication. The binary reports `main-<commit SHA>` with `--version`. The stable `latest` tag, Helm charts and release attestations remain on the release workflow.
+[Dev Release](../../.github/workflows/dev-release.yml) updates `ghcr.io/qumine/gateway:main` on every push to `main` once its checks pass. A superseded run skips publication. The binary reports `main-<commit SHA>` with `--version`. The stable `latest` tag, Helm charts and release attestations remain on the release workflow.
 
 Use the [public verification steps](../releases.md#verify-a-release) for the published artifacts.
 
@@ -97,7 +97,7 @@ Stop on incomplete uploads, missing provenance, changed tags or conflicting cont
 
 ## Discord announcements
 
-[Discord release announcement](../../.github/workflows/discord.yml) runs after
+The **Announce** job in **Release** runs after
 the approved publication succeeds. It checks that GitHub lists the exact
 tag as published and stable, then sends the first three changelog bullets and
 a link to all notes. Rehearsals and drafts never announce a release.
@@ -107,8 +107,8 @@ Discord webhook URL without a query string or a `/github` suffix. The optional
 Actions variable `DISCORD_RELEASES_ROLE_ID` is the numeric ID of the opt-in
 role. Only that role can be mentioned, subject to Discord permissions.
 
-For one silent test, run **Discord release announcement** from **Actions**
-on `main`. The card is labeled as a test and never mentions the role. It
+For one silent test, run **Release** from **Actions**
+on `main` with `test_announcement`, which skips every other job. The card is labeled as a test and never mentions the role. It
 does not create a tag or release. Check the delivery step for confirmation.
 A failed announcement does not invalidate a published release. Check Discord
 before retrying a failed delivery to avoid duplicates.

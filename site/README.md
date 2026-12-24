@@ -28,7 +28,7 @@ To add a guide, register its source, slug and navigation label and description i
 
 ## Publish
 
-The [Documentation workflow](../.github/workflows/pages.yml) checks the generated HTML and links on pull requests that change site inputs. When those changes land on `main`, the workflow deploys `site/dist/` to [gateway.qumine.io](https://gateway.qumine.io/) through GitHub Pages. Documentation updates ship independently of Gateway releases.
+The `Docs` check in [Pull Request](../.github/workflows/pull-request.yml) verifies the generated HTML and links. On `main`, [Dev Release](../.github/workflows/dev-release.yml) deploys `site/dist/` to [gateway.qumine.io](https://gateway.qumine.io/) through GitHub Pages. Documentation updates ship independently of Gateway releases.
 
 ## Artwork
 
