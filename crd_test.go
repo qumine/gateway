@@ -1,24 +1,38 @@
-package test
+package gateway
 
 import (
+	"context"
 	"fmt"
+	"strings"
 	"testing"
+	"time"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/yaml"
 
 	gatewayv1alpha1 "github.com/qumine/gateway/api/gateway/v1alpha1"
 )
 
+// The tests in this file check that the schemas, defaults and CEL rules of
+// the generated CRDs behave as documented. A CEL rule that does not compile
+// or exceeds the cost budget fails the suite's CRD installation.
+
+// validRoute names Gateways that do not exist: the replicas this suite runs
+// would otherwise write the status of its routes while a test changes it.
 var validRoute = `
 apiVersion: gateway.qumine.io/v1alpha1
 kind: MinecraftRoute
 metadata:
   name: srv-valid
-  namespace: qumine-test
+  namespace: games
 spec:
   parentRefs:
-  - name: minecraft
+  - name: unserved
     namespace: qumine-system
     sectionName: java
-  - name: minecraft-eu
+  - name: unserved-eu
     namespace: qumine-system
   hostnames: [acme.play.example.com, "*.acme.example"]
   backendRef:
@@ -38,6 +52,8 @@ spec:
 `
 
 func TestMinecraftRoute(t *testing.T) {
+	needEnvtest(t)
+	t.Parallel()
 	u := mustCreate(t, object(t, validRoute))
 	var r gatewayv1alpha1.MinecraftRoute
 	get(t, u, &r)
@@ -66,22 +82,22 @@ func TestMinecraftRoute(t *testing.T) {
 			set(o, []any{map[string]any{"name": "srv", "group": "", "kind": "Service"}}, "spec", "parentRefs")
 		}, "parentRefs must reference Gateways"},
 		{"duplicate parentRefs", func(o map[string]any) {
-			ref := map[string]any{"name": "minecraft", "namespace": "qumine-system", "sectionName": "java"}
+			ref := map[string]any{"name": "unserved", "namespace": "qumine-system", "sectionName": "java"}
 			set(o, []any{ref, ref}, "spec", "parentRefs")
 		}, "parentRefs must be unique"},
 		{"parentRef without namespace", func(o map[string]any) {
-			set(o, []any{map[string]any{"name": "minecraft"}}, "spec", "parentRefs")
+			set(o, []any{map[string]any{"name": "unserved"}}, "spec", "parentRefs")
 		}, "parentRefs must set namespace"},
 		{"whole Gateway and one of its listeners", func(o map[string]any) {
 			set(o, []any{
-				map[string]any{"name": "minecraft", "namespace": "qumine-system"},
-				map[string]any{"name": "minecraft", "namespace": "qumine-system", "sectionName": "java"},
+				map[string]any{"name": "unserved", "namespace": "qumine-system"},
+				map[string]any{"name": "unserved", "namespace": "qumine-system", "sectionName": "java"},
 			}, "spec", "parentRefs")
 		}, "several parentRefs to the same Gateway must each set sectionName"},
 		{"listener selected by port", func(o map[string]any) {
 			set(o, []any{
-				map[string]any{"name": "minecraft", "namespace": "qumine-system", "sectionName": "java"},
-				map[string]any{"name": "minecraft", "namespace": "qumine-system", "port": int64(25565)},
+				map[string]any{"name": "unserved", "namespace": "qumine-system", "sectionName": "java"},
+				map[string]any{"name": "unserved", "namespace": "qumine-system", "port": int64(25565)},
 			}, "spec", "parentRefs")
 		}, "parentRefs must select listeners by sectionName, not port"},
 		{"wildcard IP address", func(o map[string]any) { set(o, []any{"*.0.113.7"}, "spec", "hostnames") }, "hostnames must be DNS names, not IP addresses"},
@@ -105,6 +121,8 @@ func TestMinecraftRoute(t *testing.T) {
 }
 
 func TestMinecraftRouteStatus(t *testing.T) {
+	needEnvtest(t)
+	t.Parallel()
 	v := mustCreate(t, variant(t, validRoute, "route-status", nil))
 
 	// A stored zero must allow updates from typed clients that omit it.
@@ -131,7 +149,7 @@ func TestMinecraftRouteStatus(t *testing.T) {
 			"wakeRequests": int64(2),
 			"activity":     map[string]any{"reportSequence": int64(40), "activeSequence": int64(12)},
 			"parents": []any{map[string]any{
-				"parentRef":           map[string]any{"name": "minecraft", "namespace": "qumine-system", "sectionName": "java"},
+				"parentRef":           map[string]any{"name": "unserved", "namespace": "qumine-system", "sectionName": "java"},
 				"controllerName":      gatewayv1alpha1.ControllerName,
 				"conflictedHostnames": []any{"*.acme.example"},
 				"conditions": []any{
@@ -165,5 +183,115 @@ func TestMinecraftRouteStatus(t *testing.T) {
 	}
 	if err := mutateStatus(t, v, func(o map[string]any) { remove(o, "status", "activity") }); err != nil {
 		t.Fatalf("removing activity: %v", err)
+	}
+}
+
+// object parses a YAML manifest.
+func object(t *testing.T, manifest string) *unstructured.Unstructured {
+	t.Helper()
+	u := &unstructured.Unstructured{}
+	if err := yaml.Unmarshal([]byte(manifest), &u.Object); err != nil {
+		t.Fatalf("parsing manifest: %v", err)
+	}
+	return u
+}
+
+// variant parses manifest, renames the object and applies f to it.
+func variant(t *testing.T, manifest, name string, f func(obj map[string]any)) *unstructured.Unstructured {
+	t.Helper()
+	u := object(t, manifest)
+	u.SetName(name)
+	if f != nil {
+		f(u.Object)
+	}
+	return u
+}
+
+// mustCreate creates u, fails the test if the API server rejects it, and
+// deletes it when the test ends.
+func mustCreate(t *testing.T, u *unstructured.Unstructured) *unstructured.Unstructured {
+	t.Helper()
+	if err := k8s.Create(t.Context(), u); err != nil {
+		t.Fatalf("expected %s to be accepted, got: %v", u.GetName(), err)
+	}
+	deleteWhenDone(t, u)
+	return u
+}
+
+// deleteWhenDone deletes obj when the test ends. t.Context() is canceled
+// before cleanups run, so the delete gets its own bounded context.
+func deleteWhenDone(t *testing.T, obj client.Object) {
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = k8s.Delete(ctx, obj)
+	})
+}
+
+// expectRejected asserts that creating u fails as Invalid with a message
+// containing each of wants.
+func expectRejected(t *testing.T, u *unstructured.Unstructured, wants ...string) {
+	t.Helper()
+	err := k8s.Create(t.Context(), u)
+	if err == nil {
+		_ = k8s.Delete(t.Context(), u)
+	}
+	for _, want := range wants {
+		expectInvalid(t, err, want)
+	}
+}
+
+// expectInvalid asserts that err is an Invalid error whose message contains want.
+func expectInvalid(t *testing.T, err error, want string) {
+	t.Helper()
+	if err == nil {
+		t.Fatalf("expected the API server to reject the object with %q, but it was accepted", want)
+	}
+	if !apierrors.IsInvalid(err) {
+		t.Fatalf("expected an Invalid error containing %q, got: %v", want, err)
+	}
+	if !strings.Contains(err.Error(), want) {
+		t.Fatalf("expected error to contain %q, got: %v", want, err)
+	}
+}
+
+// refetch reads the stored version of u.
+func refetch(t *testing.T, u *unstructured.Unstructured) *unstructured.Unstructured {
+	t.Helper()
+	fresh := &unstructured.Unstructured{}
+	fresh.SetGroupVersionKind(u.GroupVersionKind())
+	if err := k8s.Get(t.Context(), client.ObjectKeyFromObject(u), fresh); err != nil {
+		t.Fatalf("reading %s: %v", u.GetName(), err)
+	}
+	return fresh
+}
+
+// mutateStatus applies f to the stored version of u and updates its status
+// subresource.
+func mutateStatus(t *testing.T, u *unstructured.Unstructured, f func(obj map[string]any)) error {
+	t.Helper()
+	fresh := refetch(t, u)
+	f(fresh.Object)
+	return k8s.Status().Update(t.Context(), fresh)
+}
+
+// set sets a nested field, creating intermediate maps.
+func set(obj map[string]any, value any, path ...string) {
+	if err := unstructured.SetNestedField(obj, value, path...); err != nil {
+		panic(err)
+	}
+}
+
+// remove deletes a nested field.
+func remove(obj map[string]any, path ...string) {
+	unstructured.RemoveNestedField(obj, path...)
+}
+
+// get reads an object into a typed struct, which also checks that the Go
+// types round-trip what the API server stored.
+func get(t *testing.T, u *unstructured.Unstructured, into client.Object) {
+	t.Helper()
+	if err := k8s.Get(t.Context(), client.ObjectKeyFromObject(u), into); err != nil {
+		t.Fatalf("reading typed object: %v", err)
 	}
 }
