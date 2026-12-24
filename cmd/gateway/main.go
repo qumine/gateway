@@ -29,7 +29,7 @@ import (
 	gatewayv1alpha1 "github.com/qumine/gateway/api/gateway/v1alpha1"
 
 	"github.com/qumine/gateway"
-	"github.com/qumine/gateway/internal/explain"
+	"github.com/qumine/gateway/explain"
 )
 
 // version is the release, set at build time with -ldflags "-X main.version=...".

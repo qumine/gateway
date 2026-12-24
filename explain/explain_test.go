@@ -93,7 +93,7 @@ func TestExplain(t *testing.T) {
 		{"play.example.org --protocol bedrock --bedrock-wake-policy OnDiscovery", []string{"join=true discovery=true"}},
 	} {
 		t.Run(tc.args, func(t *testing.T) {
-			q, err := parseExplain("gateway explain", strings.Fields(tc.args))
+			q, err := parse("gateway explain", strings.Fields(tc.args))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -117,7 +117,7 @@ func TestExplain(t *testing.T) {
 	}
 
 	t.Run("replica evidence is separate from acknowledgement", func(t *testing.T) {
-		q, err := parseExplain("qumine-gateway explain", strings.Fields("ready.example.org --gateway games/edge --output json --replicas --lease-namespace infra"))
+		q, err := parse("qumine-gateway explain", strings.Fields("ready.example.org --gateway games/edge --output json --replicas --lease-namespace infra"))
 		if err != nil {
 			t.Fatal(err)
 		}
