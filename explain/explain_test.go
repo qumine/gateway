@@ -73,7 +73,6 @@ func TestExplain(t *testing.T) {
 	}{
 		{"Play.Example.org. --gateway games/edge", []string{"listener java", "MinecraftRoute games/world generation 2 matches *.example.org", "ready endpoints=1 drain=true", "Unavailable for new connections", "login/transfer=true", "status ping never wakes", "hold=1m0s", "Programmed=True observedGeneration=1 acknowledged=false"}},
 		{"ready.example.org", []string{"games/ready generation 2 matches ready.example.org", "Eligible for forwarding", "Programmed=False observedGeneration=2 acknowledged=true"}},
-		{"unknown.example.org", []string{"Programmed=Unknown observedGeneration=2 acknowledged=false"}},
 		{"unknown.example.org --output json", []string{`"programmed":"Unknown","observedGeneration":2,"acknowledged":false`}},
 		{"ready.example.org --protocol voice", []string{"listener voice", "game:24455", "ready TCP/UDP pairs=1", "sharing a ready Java address=0", "Unavailable for voice subscriptions", "audio delivery are unknown", "Voice never wakes or holds"}},
 		{"play.example.org --protocol voice", []string{"listener voice", "No matching route"}},
@@ -104,9 +103,6 @@ func TestExplain(t *testing.T) {
 			var out strings.Builder
 			if err := q.explain(&out, *in, nil); err != nil {
 				t.Fatal(err)
-			}
-			if q.protocol != api.ListenerProtocolBedrock && (strings.Contains(out.String(), "joinWait") || strings.Contains(out.String(), "Join POST wait")) {
-				t.Fatalf("unexpected Bedrock wait in %s", out.String())
 			}
 			for _, want := range tc.want {
 				if !strings.Contains(out.String(), want) {

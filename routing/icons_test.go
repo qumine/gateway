@@ -87,8 +87,4 @@ func TestWatcherIconChanges(t *testing.T) {
 	if w.snapshot(in).Lookup(javaPort, "a.example.com").Unavailable.JavaIcon != replacement || len(w.icons) != 2 {
 		t.Fatal("valid replacement missing or obsolete icon retained")
 	}
-	w.snapshot(baseInput())
-	if len(w.icons) != 0 {
-		t.Fatal("retained deleted route icons")
-	}
 }

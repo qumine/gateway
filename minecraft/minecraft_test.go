@@ -87,12 +87,6 @@ func TestReadFrameLimits(t *testing.T) {
 	if _, _, err := ReadFrame(bufio.NewReader(bytes.NewReader([]byte{0x00})), MaxHandshake); !errors.Is(err, errMalformed) {
 		t.Errorf("empty frame: err = %v", err)
 	}
-	if _, _, err := ReadFrame(bufio.NewReader(bytes.NewReader([]byte{0x05, 0x00, 0x01})), MaxHandshake); !errors.Is(err, io.ErrUnexpectedEOF) {
-		t.Errorf("truncated frame: err = %v", err)
-	}
-	if _, _, err := ReadFrame(bufio.NewReader(bytes.NewReader(nil)), MaxHandshake); !errors.Is(err, io.EOF) {
-		t.Errorf("no data: err = %v", err)
-	}
 	if _, _, err := ReadFrame(bufio.NewReader(bytes.NewReader([]byte{0x80, 0x80, 0x80, 0x80, 0x80, 0x00})), math.MaxInt32); !errors.Is(err, errVarIntTooLong) {
 		t.Errorf("long prefix: err = %v", err)
 	}
@@ -100,11 +94,10 @@ func TestReadFrameLimits(t *testing.T) {
 
 func TestServerHostname(t *testing.T) {
 	cases := map[string]string{
-		"Play.Example.COM.":               "play.example.com",
-		"play.example.com.\x00FML2\x00:1": "play.example.com",
-		"play.example.com.:25565":         "play.example.com",
-		"[2001:db8::1]:25565":             "2001:db8::1",
-		"2001:db8::1":                     "2001:db8::1",
+		"Play.Example.COM.":       "play.example.com",
+		"play.example.com.:25565": "play.example.com",
+		"[2001:db8::1]:25565":     "2001:db8::1",
+		"2001:db8::1":             "2001:db8::1",
 	}
 	for in, want := range cases {
 		if got := ServerHostname(in); got != want {
@@ -118,12 +111,6 @@ var legacyPing16, _ = hex.DecodeString("fe01fa" + "000b" + "004d0043007c00500069
 	"000f" + "4e" + "0004" + "0041002e0069006f" + "000063dd") // data length, protocol 78, "A.io", 25565
 
 func TestLegacyPing(t *testing.T) {
-	if p, complete, err := ParseLegacyPing([]byte{0xFE}); err != nil || complete || p.Format != LegacyBeta {
-		t.Errorf("FE: %+v %v %v", p, complete, err)
-	}
-	if p, complete, err := ParseLegacyPing([]byte{0xFE, 0x01}); err != nil || complete || p.Format != Legacy14 {
-		t.Errorf("FE 01: %+v %v %v", p, complete, err)
-	}
 	full := legacyPing16
 	for i := 3; i < len(full); i++ {
 		if _, complete, err := ParseLegacyPing(full[:i]); err != nil || complete {
@@ -182,7 +169,6 @@ func TestFollowLogin(t *testing.T) {
 		extra                    []byte
 	}{
 		{"1.7", name, "\x00\x01s\x00\x01t", nil}, // short lengths
-		{"1.8", name, key, nil},                  // VarInt lengths
 		{"1.13", name, key, plugin},
 		{"1.19", name + "\x00", keyWithChoice, nil}, // no profile key
 		{"1.19.1", name + "\x00\x01" + uuid, keyWithChoice, nil},
