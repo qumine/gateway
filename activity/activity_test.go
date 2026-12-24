@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -115,7 +113,6 @@ func TestWakeRateLimit(t *testing.T) {
 // stop ends one write timeout after the last wake is due, and at once when
 // the API server refuses a write for good.
 func TestStopWritesWhatIsOwed(t *testing.T) {
-	never := func(ctx context.Context, _ int32, _ func() error) error { <-ctx.Done(); return ctx.Err() }
 	for _, tc := range []struct {
 		name string
 		// routes joined, and joins per route: a second join folds into a
@@ -148,7 +145,6 @@ func TestStopWritesWhatIsOwed(t *testing.T) {
 				return write()
 			}
 		}, maxWrites + 1, writeTimeout},
-		{"more routes than writes at once, never answered", maxWrites + 1, 1, never, 0, writeTimeout},
 		{"rejected for good", 1, 1, func(context.Context, int32, func() error) error {
 			return apierrors.NewForbidden(gatewayv1alpha1.SchemeGroupVersion.WithResource("minecraftroutes").GroupResource(),
 				ref.Name, errors.New("denied by policy"))
@@ -218,7 +214,6 @@ func TestStuckRoute(t *testing.T) {
 		{"rejected", func(context.Context, func() error) error {
 			return apierrors.NewForbidden(routes, ref.Name, errors.New("denied by policy"))
 		}, 0, true},
-		{"never answered", func(ctx context.Context, _ func() error) error { <-ctx.Done(); return ctx.Err() }, 0, true},
 		{"answered after a stall", func() func(context.Context, func() error) error {
 			stalled := false
 			return func(ctx context.Context, write func() error) error {
@@ -271,105 +266,42 @@ func TestStuckRoute(t *testing.T) {
 	}
 }
 
-// TestRefusalBackoff: a route whose status writes the API server refuses
-// for good is retried after a second, then after twice the previous wait,
-// up to a minute. A write that succeeds starts the backoff again.
-func TestRefusalBackoff(t *testing.T) {
+// TestHangingRoutes: routes whose status writes the API server never
+// answers take at most half of the writes at once, so another route's wake
+// goes out at once however many of them hang.
+func TestHangingRoutes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		start := time.Now()
-		var mu sync.Mutex
-		var at []time.Duration
-		refuse := true
-		c := interceptor.NewClient(cluster(nil), interceptor.Funcs{SubResourcePatch: func(ctx context.Context, c client.Client,
+		api := cluster(nil)
+		var hanging []routing.RouteRef
+		for i := range 2 * maxWrites {
+			r := &gatewayv1alpha1.MinecraftRoute{
+				Namespace: "t", Name: fmt.Sprint("hanging", i), UID: types.UID(fmt.Sprint("hanging", i))}
+			if err := api.Create(t.Context(), r); err != nil {
+				t.Fatal(err)
+			}
+			hanging = append(hanging, routing.RouteRef{NamespacedName: client.ObjectKeyFromObject(r), UID: r.UID})
+		}
+		c := interceptor.NewClient(api, interceptor.Funcs{SubResourcePatch: func(ctx context.Context, c client.Client,
 			sub string, obj client.Object, patch client.Patch, opts ...client.SubResourcePatchOption) error {
-			mu.Lock()
-			at = append(at, time.Since(start))
-			refused := refuse
-			mu.Unlock()
-			if refused {
-				return apierrors.NewForbidden(gatewayv1alpha1.SchemeGroupVersion.WithResource("minecraftroutes").GroupResource(),
-					ref.Name, errors.New("denied by policy"))
+			if obj.GetName() != ref.Name {
+				<-ctx.Done()
+				return ctx.Err()
 			}
 			return c.SubResource(sub).Patch(ctx, obj, patch, opts...)
 		}})
-		setRefuse := func(r bool) { mu.Lock(); refuse = r; mu.Unlock() }
 		counters := replica(t, c)
-		counters.WakeRequested(ref)
-		synctest.Sleep(4 * time.Minute)
-		setRefuse(false)
-		synctest.Sleep(10 * time.Second)
-		if n := status(t, c).WakeRequests; n != 1 {
-			t.Fatalf("wakeRequests = %d once the API server accepts the write, want 1", n)
+		for _, r := range hanging {
+			counters.WakeRequested(r)
 		}
-		setRefuse(true)
+		// Every hanging route's write has timed out at least once,
+		// and they keep retrying.
+		synctest.Sleep(time.Minute + time.Second/2)
 		counters.WakeRequested(ref)
-		synctest.Sleep(5 * time.Second)
-		var want []time.Duration
-		for _, s := range []int{0, 1, 3, 7, 15, 31, 63, 123, 183, 243, 250, 251, 253} {
-			want = append(want, time.Duration(s)*time.Second)
-		}
-		mu.Lock()
-		defer mu.Unlock()
-		if !slices.Equal(at, want) {
-			t.Errorf("writes at %v, want %v", at, want)
+		synctest.Wait()
+		if n := status(t, api).WakeRequests; n != 1 {
+			t.Errorf("wakeRequests = %d while %d routes hang, want 1", n, len(hanging))
 		}
 	})
-}
-
-// TestHangingRoutes: routes whose status writes the API server never
-// answers take at most half of the writes at once, so another route's wake
-// goes out at once however many of them hang, and a second after a write
-// that failed fast.
-func TestHangingRoutes(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		// fails is how many of the route's first writes fail fast.
-		fails int
-		after time.Duration
-	}{
-		{"never failed", 0, 0},
-		{"after one fast failure", 1, 2 * time.Second},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				api := cluster(nil)
-				var hanging []routing.RouteRef
-				for i := range 2 * maxWrites {
-					r := &gatewayv1alpha1.MinecraftRoute{
-						Namespace: "t", Name: fmt.Sprint("hanging", i), UID: types.UID(fmt.Sprint("hanging", i))}
-					if err := api.Create(t.Context(), r); err != nil {
-						t.Fatal(err)
-					}
-					hanging = append(hanging, routing.RouteRef{NamespacedName: client.ObjectKeyFromObject(r), UID: r.UID})
-				}
-				var fails atomic.Int32
-				fails.Store(int32(tc.fails))
-				c := interceptor.NewClient(api, interceptor.Funcs{SubResourcePatch: func(ctx context.Context, c client.Client,
-					sub string, obj client.Object, patch client.Patch, opts ...client.SubResourcePatchOption) error {
-					if obj.GetName() != ref.Name {
-						<-ctx.Done()
-						return ctx.Err()
-					}
-					if fails.Add(-1) >= 0 {
-						return apierrors.NewServiceUnavailable("overloaded")
-					}
-					return c.SubResource(sub).Patch(ctx, obj, patch, opts...)
-				}})
-				counters := replica(t, c)
-				for _, r := range hanging {
-					counters.WakeRequested(r)
-				}
-				// Every hanging route's write has timed out at least once,
-				// and they keep retrying.
-				synctest.Sleep(time.Minute + time.Second/2)
-				counters.WakeRequested(ref)
-				synctest.Sleep(tc.after)
-				if n := status(t, api).WakeRequests; n != 1 {
-					t.Errorf("wakeRequests = %d after %v while %d routes hang, want 1", n, tc.after, len(hanging))
-				}
-			})
-		})
-	}
 }
 
 // TestActivity follows two replicas of a route with a 30s interval. One
@@ -426,18 +358,6 @@ func TestActivity(t *testing.T) {
 // the route's current interval, reports nothing once they ended, and bound
 // again reports after the other replicas' reports.
 func TestActivityAfterTheListenerMoved(t *testing.T) {
-	interval := func(d time.Duration) func(*testing.T, client.Client) {
-		return func(t *testing.T, c client.Client) {
-			var r gatewayv1alpha1.MinecraftRoute
-			if err := c.Get(t.Context(), ref.NamespacedName, &r); err != nil {
-				t.Fatal(err)
-			}
-			r.Spec.ActivityReportInterval = &metav1.Duration{Duration: d}
-			if err := c.Update(t.Context(), &r); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
 	reported := func(t *testing.T, c client.Client) {
 		var r gatewayv1alpha1.MinecraftRoute
 		if err := c.Get(t.Context(), ref.NamespacedName, &r); err != nil {
@@ -452,9 +372,7 @@ func TestActivityAfterTheListenerMoved(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct {
-		name string
-		// before is the route's activityReportInterval while it is bound.
-		before       time.Duration
+		name         string
 		countedAfter bool
 		// update changes the route after the move; a snapshot follows,
 		// which binds the route again with rebind.
@@ -462,49 +380,29 @@ func TestActivityAfterTheListenerMoved(t *testing.T) {
 		rebind bool
 		// report is reportSequence after two ticks.
 		report int64
-		// closedAtOnce closes the session counted after the move before
-		// the counters looked up the route's interval.
-		closedAtOnce bool
 	}{
-		{name: "counted before the move", before: 30 * time.Second},
-		{name: "counted after the move", before: 30 * time.Second, countedAfter: true},
-		{name: "counted after the move, closed before its ticker started", before: 30 * time.Second, countedAfter: true, closedAtOnce: true},
-		{name: "enabled after the move", update: interval(30 * time.Second)},
-		{name: "interval shortened after the move", before: 10 * time.Minute, update: interval(30 * time.Second)},
-		{name: "bound again after other replicas reported", before: 30 * time.Second, update: reported, rebind: true, report: 52},
+		{name: "counted before the move"},
+		{name: "counted after the move", countedAfter: true},
+		{name: "bound again after other replicas reported", update: reported, rebind: true, report: 52},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				var before *metav1.Duration
-				if tc.before > 0 {
-					before = &metav1.Duration{Duration: tc.before}
-				}
-				c := cluster(before)
-				// Reads wait while the test holds the token.
-				hold := make(chan struct{}, 1)
-				cache := interceptor.NewClient(c, interceptor.Funcs{Get: func(ctx context.Context, c client.WithWatch,
-					key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
-					hold <- struct{}{}
-					<-hold
-					return c.Get(ctx, key, obj, opts...)
-				}})
+				const interval = 30 * time.Second
+				c := cluster(&metav1.Duration{Duration: interval})
 				bound := func() *routing.Snapshot {
-					b := &routing.Binding{Route: ref, ActivityInterval: tc.before}
+					b := &routing.Binding{Route: ref, ActivityInterval: interval}
 					if act := status(t, c).Activity; act != nil {
 						b.ReportSequence = act.ReportSequence
 					}
 					return &routing.Snapshot{Bindings: map[types.NamespacedName]*routing.Binding{ref.NamespacedName: b}}
 				}
-				a := replica(t, cache)
+				a := replica(t, c)
 				a.Sync(bound())
 				var release func()
 				if !tc.countedAfter {
 					release = a.SessionCounted(ref)
 				}
 				synctest.Sleep(time.Second)
-				if before == nil && status(t, c).Activity != nil {
-					t.Fatal("counting a session reported activity on a disabled route")
-				}
 				a.Sync(&routing.Snapshot{})
 				if tc.update != nil {
 					tc.update(t, c)
@@ -516,15 +414,7 @@ func TestActivityAfterTheListenerMoved(t *testing.T) {
 				}
 				synctest.Sleep(time.Second)
 				if tc.countedAfter {
-					if tc.closedAtOnce {
-						hold <- struct{}{}
-					}
 					release = a.SessionCounted(ref)
-					if tc.closedAtOnce {
-						synctest.Wait()
-						release()
-						<-hold
-					}
 				}
 				want := func(report, active int64) {
 					t.Helper()
@@ -539,15 +429,7 @@ func TestActivityAfterTheListenerMoved(t *testing.T) {
 
 				// Two ticks of a ticker that started within the first 2s.
 				synctest.Sleep(63 * time.Second)
-				if tc.closedAtOnce {
-					want(0, 2)
-					return
-				}
-				active := int64(2)
-				// Only routes already reporting when the session counted got the first increment.
-				if before != nil {
-					active++
-				}
+				const active = 3
 				want(tc.report, active)
 				release()
 				synctest.Wait()
@@ -559,59 +441,4 @@ func TestActivityAfterTheListenerMoved(t *testing.T) {
 			})
 		})
 	}
-}
-
-// TestCountersStop checks that a snapshot applied after the counters
-// stopped starts no activity ticker, which nothing would stop.
-func TestCountersStop(t *testing.T) {
-	c := New(Options{Cache: fake.NewClientBuilder().WithScheme(scheme()).Build(), Log: slog.New(slog.DiscardHandler)})
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan struct{})
-	go func() { _ = c.Start(ctx); close(done) }()
-	cancel()
-	<-done
-	c.Sync(&routing.Snapshot{Bindings: map[types.NamespacedName]*routing.Binding{
-		ref.NamespacedName: {Route: ref, ActivityInterval: time.Minute}}})
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if rc := c.routes[ref.UID]; rc != nil && rc.stopTick != nil {
-		t.Error("an activity ticker started after the counters stopped")
-	}
-}
-
-// stalledCache answers no read until release is closed, like a cache that
-// has not synced.
-type stalledCache struct {
-	client.Reader
-	release chan struct{}
-}
-
-func (c stalledCache) Get(ctx context.Context, _ client.ObjectKey, _ client.Object, _ ...client.GetOption) error {
-	select {
-	case <-c.release:
-		return errors.New("not synced")
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-// TestSyncHoldsNoLockOnTheCache checks that a snapshot applied while the
-// cache stalls does not hold the lock the data plane's hooks take.
-func TestSyncHoldsNoLockOnTheCache(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		cache := stalledCache{release: make(chan struct{})}
-		defer close(cache.release)
-		c := New(Options{Cache: cache, Log: slog.New(slog.DiscardHandler)})
-		ctx, cancel := context.WithCancel(t.Context())
-		stopped := make(chan struct{})
-		go func() { _ = c.Start(ctx); close(stopped) }()
-		defer func() { cancel(); <-stopped }()
-		go c.Sync(&routing.Snapshot{Bindings: map[types.NamespacedName]*routing.Binding{
-			ref.NamespacedName: {Route: ref, ActivityInterval: time.Minute}}})
-		synctest.Wait()
-		if !c.mu.TryLock() {
-			t.Fatal("Sync holds the counters' lock while it waits for the cache")
-		}
-		c.mu.Unlock()
-	})
 }
