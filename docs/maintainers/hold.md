@@ -42,7 +42,7 @@ For a ready backend the entire original handshake passes through. For a hold, Ga
 
 The [packet tests](../../minecraft/hold_test.go) check framed Login Success and Transfer bytes for each supported protocol. The expected bytes are independent of the profile the simulated client uses. Run `go test ./minecraft -run TestHoldPacketsByVersion -v` to check the matrix offline.
 
-The [compatibility workflow](../../.github/workflows/minecraft.yml) checks Mojang's latest stable release with the runner's Java 25 on relevant pushes to `main` and weekly. Run it manually with `all_releases` for the full history. Pull requests use local fixtures.
+The `Test Minecraft` job in [Dev Release](../../.github/workflows/dev-release.yml) checks Mojang's latest stable release with the runner's Java 25 on pushes to `main` and weekly. Run Dev Release manually with `all_releases` for the full history. Pull requests use local fixtures.
 
 From the repository root, run either command with Go, curl, Python 3.9+ and Docker. To use an installed Java 25 instead of Docker, set `QUMINE_REPORT_JAVA` to the absolute path of its `java` executable.
 
