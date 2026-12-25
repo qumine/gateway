@@ -102,7 +102,11 @@ func parseFlags(args []string, getenv func(string) string) (gateway.Options, log
 	if printVersion {
 		return o, logs, true, nil
 	}
-	o.PodUID = types.UID(getenv("POD_UID"))
+	// The garbage collector looks an owner up by name in the Lease's namespace.
+	// It deletes the Lease of a Pod it cannot find there.
+	if o.Identity == getenv("POD_NAME") && o.LeaseNamespace == getenv("POD_NAMESPACE") {
+		o.PodUID = types.UID(getenv("POD_UID"))
+	}
 	if _, err := o.Validate(); err != nil {
 		fmt.Fprintln(fs.Output(), err)
 		return o, logs, false, err

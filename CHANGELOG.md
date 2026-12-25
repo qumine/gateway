@@ -11,6 +11,7 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 ### Fixed
 
 - A Bedrock join whose offer stalls or arrives incomplete now gets a `400` instead of an empty `200`.
+- A replica started with a custom `--replica-name` or `--lease-namespace` keeps its Lease. Kubernetes used to delete it repeatedly, which stopped new connections each time.
 
 ## 0.5.0 — 2026-12-23
 
