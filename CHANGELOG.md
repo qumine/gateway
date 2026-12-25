@@ -12,6 +12,7 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 - A Bedrock join whose offer stalls or arrives incomplete now gets a `400` instead of an empty `200`.
 - A replica started with a custom `--replica-name` or `--lease-namespace` keeps its Lease. Kubernetes used to delete it repeatedly, which stopped new connections each time.
+- The debug line `no route` now names the hostname the Java player asked for, without its connection properties.
 
 ## 0.5.0 — 2026-12-23
 
