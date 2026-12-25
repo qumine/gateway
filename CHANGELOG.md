@@ -13,6 +13,7 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 - A Bedrock join whose offer stalls or arrives incomplete now gets a `400` instead of an empty `200`.
 - A replica started with a custom `--replica-name` or `--lease-namespace` keeps its Lease. Kubernetes used to delete it repeatedly, which stopped new connections each time.
 - The debug line `no route` now names the hostname the Java player asked for, without its connection properties.
+- The Service no longer sets `sessionAffinity: ClientIP`, which the AWS cloud provider refuses for a LoadBalancer. Connections from one client address can now reach different replicas. Held-connection limits per IP still apply per replica.
 
 ## 0.5.0 — 2026-12-23
 
