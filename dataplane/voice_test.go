@@ -4,17 +4,22 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"io"
 	"log/slog"
 	"net"
 	"net/netip"
+	"strconv"
 	"testing"
 	"time"
 
 	dto "github.com/prometheus/client_model/go"
 	"k8s.io/apimachinery/pkg/types"
+	gwapiv1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	gatewayv1alpha1 "github.com/qumine/gateway/api/gateway/v1alpha1"
 
+	"github.com/qumine/gateway/mctest"
+	"github.com/qumine/gateway/minecraft"
 	"github.com/qumine/gateway/routing"
 )
 
@@ -99,7 +104,8 @@ func TestVoiceForwardRechecksRoute(t *testing.T) {
 }
 
 // TestVoiceDataplane relays a client through a fake bridge that registers
-// its voice ID, until the route drains.
+// its voice ID, also while a Java session outlives the shutdown, until the
+// route drains.
 func TestVoiceDataplane(t *testing.T) {
 	loopback := net.IPv4(127, 0, 0, 1)
 	control, err := net.ListenTCP("tcp", &net.TCPAddr{IP: loopback})
@@ -121,16 +127,36 @@ func TestVoiceDataplane(t *testing.T) {
 	deadline := time.Now().Add(10 * time.Second)
 	_, _, _ = control.SetDeadline(deadline), media.SetDeadline(deadline), client.SetDeadline(deadline)
 
-	s, b := voiceSnapshot(port, control.Addr().(*net.TCPAddr).AddrPort(), media.LocalAddr().(*net.UDPAddr).AddrPort())
-	s.Ports = map[int32]*routing.Port{port: {Protocol: gatewayv1alpha1.ListenerProtocolVoice}}
-	d := New(Options{BindAddress: "127.0.0.1", Log: slog.New(slog.DiscardHandler)})
-	d.Apply(s)
+	// One world with a Java and a voice listener. The bridge's TCP port is
+	// also the Java endpoint, which only the fake Dial connects to.
+	const host = "play.example.com"
+	javaPort := freeBedrockPort(t)
+	in := bedrockInput(port, control.Addr().(*net.TCPAddr).Port, media.LocalAddr().(*net.UDPAddr).Port)
+	voice := in.Gateways[0].Spec.Listeners[0]
+	voice.Name, voice.Protocol = "voice", gatewayv1alpha1.ListenerProtocolVoice
+	java := voice
+	java.Name, java.Port, java.Protocol = "java", javaPort, gatewayv1alpha1.ListenerProtocol
+	in.Gateways[0].Spec.Listeners = []gwapiv1.Listener{java, voice}
+	spec := &in.Routes[0].Spec
+	spec.ParentRefs[0].SectionName = nil
+	spec.BedrockPort, spec.VoiceChatPort = nil, spec.BackendRef.Port
+	snapshot := func() *routing.Snapshot {
+		return routing.Build(routing.Options{ControllerName: gatewayv1alpha1.ControllerName}, in)
+	}
+	log := slog.New(slog.DiscardHandler)
+	d := New(Options{BindAddress: "127.0.0.1", Log: log,
+		Java: JavaOptions{Hooks: &fakeHooks{}, Dial: new(mctest.Backend).Dial, Log: log}})
+	d.Apply(snapshot())
 	d.SetServing(deadline)
 	ctx, cancel := context.WithCancel(t.Context())
 	ran := make(chan error, 1)
 	go func() { ran <- d.Run(ctx) }()
+	stopped := false
 	defer func() {
 		cancel()
+		if stopped {
+			return
+		}
 		if err := <-ran; err != nil {
 			t.Error(err)
 		}
@@ -184,17 +210,68 @@ func TestVoiceDataplane(t *testing.T) {
 		t.Fatalf("bridge got %q, %v; want the token, a tag and the packet", buf[:n], err)
 	}
 	// The bridge answers with the same token and tag.
-	if _, err := media.WriteToUDPAddrPort(append(buf[:voiceEnvelope], "\xffreply"...), gateway); err != nil {
+	envelope := bytes.Clone(buf[:voiceEnvelope])
+	reply := func() {
+		t.Helper()
+		if _, err := media.WriteToUDPAddrPort(append(bytes.Clone(envelope), "\xffreply"...), gateway); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := client.Read(buf); err != nil || string(buf[:n]) != "\xffreply" {
+			t.Fatalf("client got %q, %v; want the reply", buf[:n], err)
+		}
+	}
+	reply()
+
+	javaAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(int(javaPort)))
+	session, err := net.Dial("tcp", javaAddr)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if n, err := client.Read(buf); err != nil || string(buf[:n]) != "\xffreply" {
-		t.Fatalf("client got %q, %v; want the reply", buf[:n], err)
+	defer session.Close()
+	_ = session.SetDeadline(deadline)
+	login := append(mctest.Handshake(host, 767, minecraft.IntentLogin), mctest.LoginStart("x", [16]byte{})...)
+	if _, err := session.Write(login); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadFull(session, make([]byte, len(login))); err != nil {
+		t.Fatal(err)
 	}
 
-	drained := *b
-	drained.Drain = true
-	d.Apply(&routing.Snapshot{Ports: s.Ports, Bindings: map[types.NamespacedName]*routing.Binding{b.Route.NamespacedName: &drained}})
+	// A replica stops in this order: its data plane first, then its Lease.
+	cancel()
+	d.SetServing(time.Time{})
+	for {
+		c, err := net.Dial("tcp", javaAddr)
+		if err != nil {
+			break
+		}
+		_ = c.Close()
+		time.Sleep(time.Millisecond)
+	}
+	if got := send(); got != "forwarded" {
+		t.Fatalf("a voice packet while a session drains was %q; want it forwarded", got)
+	}
+	reply()
+
+	// Route changes still reach voice during the drain.
+	spec.Drain = true
+	d.Apply(snapshot())
 	if got := send(); got == "forwarded" {
 		t.Error("a packet was forwarded to a drained route")
 	}
+	if _, err := bridge.Read(buf); err == nil {
+		t.Error("the subscription to a drained route stayed open")
+	}
+
+	// Voice does not hold up the shutdown once the last session ended.
+	_ = session.Close()
+	if err := <-ran; err != nil {
+		t.Error(err)
+	}
+	stopped = true
+	pc, err := net.ListenPacket("udp", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port))))
+	if err != nil {
+		t.Fatalf("the voice socket outlived the drain: %v", err)
+	}
+	_ = pc.Close()
 }

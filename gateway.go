@@ -74,6 +74,10 @@ type Gateway struct {
 	lease       *replica.Replica
 	writer      *status.Writer
 	elector     *status.Elector
+
+	// mu keeps a snapshot from binding routes again once draining is set.
+	mu       sync.Mutex
+	draining bool
 }
 
 // New builds a replica on the cluster cfg points to. Nothing runs before
@@ -212,7 +216,12 @@ func connect(cfg *rest.Config, leaseNamespace string, scope replica.Scope, gatew
 }
 
 func (g *Gateway) apply(next *routing.Snapshot) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	prev := g.dp.Apply(next)
+	if g.draining {
+		return // only voice still follows the routes
+	}
 	g.counters.Sync(next)
 	g.lease.SnapshotApplied(next)
 	g.writer.SnapshotApplied(prev, next)
@@ -260,19 +269,30 @@ func (g *Gateway) Run(ctx context.Context) error {
 	case <-ctx.Done():
 	case err = <-failed:
 	}
-	// Serving ends and the Lease is deleted before the drain; the drain
-	// counts open connections as a replica that no longer serves their
-	// routes, and the counters write what it counted. The election Lease is
-	// released meanwhile.
-	control.cancel()
+	// The data plane starts to drain, and serving ends and the Lease is
+	// deleted at once. It must learn of the shutdown before serving ends, or
+	// it closes voice as for a lapsed Lease. The drain counts open
+	// connections as a replica that no longer serves their routes, and the
+	// counters write what it counted. The watcher outlives the drain so that
+	// voice follows route changes. The election Lease is released meanwhile.
 	election.cancel()
+	data.cancel()
 	lease.stop()
-	control.wait()
-	g.counters.Sync(nil)
-	data.stop()
+	g.drain()
+	data.wait()
+	control.stop()
 	counters.stop()
 	election.wait()
 	return err
+}
+
+// drain releases the routes from the counters. Later snapshots reach only
+// the data plane.
+func (g *Gateway) drain() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.draining = true
+	g.counters.Sync(nil)
 }
 
 // A failed cache or HTTP server must interrupt the initial sync wait.

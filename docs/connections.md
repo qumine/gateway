@@ -1,6 +1,6 @@
 # Connections and limits
 
-Route updates apply to new connections. Existing Java connections and established Bedrock media sessions can survive listener changes. On shutdown they get up to `--shutdown-timeout` to drain. Voice checks the current route and backend on every packet.
+Route updates apply to new connections. Existing Java connections and established Bedrock media sessions can survive listener changes. On shutdown they get up to `--shutdown-timeout` to drain. Voice checks the current route and backend on every packet and keeps running until the last of those sessions ends.
 
 ## Java
 
