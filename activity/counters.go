@@ -35,7 +35,6 @@ const (
 	maxWrites    = 8
 )
 
-// errWriteTimeout ends a write that ran out its own timeout.
 var errWriteTimeout = errors.New("route counter write timed out")
 
 // Counters maintains status.wakeRequests and status.activity. Any replica
@@ -156,7 +155,7 @@ func (c *Counters) WakeRequested(ref routing.RouteRef) {
 	})
 }
 
-// SessionCounted returns an idempotent release function for the end of this session.
+// SessionCounted returns a release function to call once, at the end of this session.
 func (c *Counters) SessionCounted(ref routing.RouteRef) func() {
 	c.mu.Lock()
 	rc := c.get(ref)
@@ -172,7 +171,7 @@ func (c *Counters) SessionCounted(ref routing.RouteRef) func() {
 		c.signal()
 	}
 	c.mu.Unlock()
-	return sync.OnceFunc(func() {
+	return func() {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		rc.active--
@@ -186,7 +185,7 @@ func (c *Counters) SessionCounted(ref routing.RouteRef) func() {
 				c.stopTickerLocked(rc)
 			}
 		}
-	})
+	}
 }
 
 // Sync takes each applied snapshot: it starts and stops the activity
@@ -207,10 +206,6 @@ func (c *Counters) Sync(next *routing.Snapshot) {
 		// A recreated route may have the same name but different sessions.
 		served := b != nil && b.Route.UID == uid
 		bound := served && b.ActivityInterval > 0
-		if bound && !rc.bound {
-			// A ticker kept running unbound has not followed the reports.
-			rc.reportBaseline = b.ReportSequence
-		}
 		rc.bound = bound
 		if !bound {
 			rc.syncHeartbeat(nil, 0)
@@ -239,7 +234,7 @@ func (c *Counters) Sync(next *routing.Snapshot) {
 		rc.syncHeartbeat(next.Routes[b.Route.NamespacedName], b.ReportSequence)
 		rc.bound = true
 		if rc.stopTick == nil {
-			c.startTickerLocked(rc, c.interval(b), b.ReportSequence)
+			c.startTickerLocked(rc, c.interval(b))
 		}
 	}
 }
@@ -256,11 +251,10 @@ func (c *Counters) stopTickerLocked(rc *routeCounter) {
 	rc.interval = 0
 }
 
-func (c *Counters) startTickerLocked(rc *routeCounter, interval time.Duration, baseline int64) {
+func (c *Counters) startTickerLocked(rc *routeCounter, interval time.Duration) {
 	ctx, stop := context.WithCancel(context.Background())
 	rc.interval = interval
 	rc.stopTick = stop
-	rc.reportBaseline = baseline
 	go func() {
 		t := time.NewTicker(interval)
 		defer t.Stop()
@@ -322,9 +316,7 @@ func (c *Counters) cachedRoute(ctx context.Context, ref routing.RouteRef) *gatew
 func (c *Counters) Start(ctx context.Context) error {
 	// Starting the Lease informer can block. Keep wake and activity writes
 	// independent of its initial sync and join the reader before final flush.
-	if c.opts.LeaseName != "" {
-		c.writes.Go(func() { wait.UntilWithContext(ctx, c.refreshPeers, time.Second) })
-	}
+	c.writes.Go(func() { wait.UntilWithContext(ctx, c.refreshPeers, time.Second) })
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
 	for {
@@ -375,14 +367,6 @@ func (c *Counters) stop(ctx context.Context, t *time.Ticker) {
 		}
 	}
 	c.writes.Wait()
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for _, rc := range c.routes {
-		if rc.wakeTimer != nil {
-			rc.wakeTimer.Stop()
-			rc.wakeTimer = nil
-		}
-	}
 }
 
 // owed reports a wake not yet due, a write in flight, or increments not
@@ -463,12 +447,12 @@ func (c *Counters) syncUnbound(ctx context.Context, rc *routeCounter) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.closed || rc.bound || rc.active == 0 || rc.interval == interval {
+	if rc.bound || rc.active == 0 || rc.interval == interval {
 		return
 	}
 	c.stopTickerLocked(rc)
 	if interval > 0 {
-		c.startTickerLocked(rc, interval, 0)
+		c.startTickerLocked(rc, interval)
 	}
 }
 
@@ -605,9 +589,7 @@ func (rc *routeCounter) written(inc increments, wroteReport int64) {
 	rc.wake -= inc.wake
 	inc.heartbeat.report -= inc.report
 	rc.activeInc -= inc.active
-	if inc.report > 0 && wroteReport > inc.heartbeat.reportBaseline {
-		inc.heartbeat.reportBaseline = wroteReport
-	}
+	inc.heartbeat.reportBaseline = max(inc.heartbeat.reportBaseline, wroteReport)
 	rc.writing = false
 	rc.failed = false
 	rc.retryAt = time.Time{}

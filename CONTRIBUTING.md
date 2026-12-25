@@ -50,7 +50,7 @@ For hostname routing and activity changes, start with these packages.
 go test ./routing ./status ./activity ./replica
 ```
 
-Use `mctest` for protocol fixtures. Keep forwarding independent of the hold profiles. For a new Java version, run `hack/hold-packets.sh --latest` and verify the [hold exchange](docs/maintainers/hold.md#checking-a-new-minecraft-release) against the release codecs. Omit `--latest` to compare every available report. These checks download Mojang artifacts and require Docker, curl and Python 3.9+.
+Use `mctest` for protocol fixtures. Keep forwarding independent of the hold profiles. For a new Java version, follow the [hold check](docs/maintainers/hold.md#checking-a-new-minecraft-release).
 
 Format changed Go files with `gofmt` and run the checks relevant to your change. CI runs the full suite. To reproduce all the local checks, use the commands below.
 
@@ -63,7 +63,7 @@ make test
 
 `make test` downloads isolated API server and etcd binaries for Kubernetes 1.36. A bare `go test ./...` skips envtest without `KUBEBUILDER_ASSETS`. CI runs the full race suite on 1.36 and repeats the API server tests on 1.35 and 1.37. Use `make test-compat ENVTEST_K8S_VERSION=1.35.x` to reproduce a compatibility run. See [CI and merge queue](docs/ci.md) for the required checks and how queued changes are tested.
 
-`make chart` renders the chart for Kubernetes 1.35, 1.36 and 1.37 and checks that Helm rejects 1.34. Use `--kube-version 1.35.0` for a manual offline render if your Helm client defaults to an older version.
+`make chart` renders the chart for Kubernetes 1.35, the minimum version, and checks that Helm rejects 1.34. Use `--kube-version 1.35.0` for a manual offline render if your Helm client defaults to an older version.
 
 Regenerate CRDs, DeepCopy methods and RBAC from their Go declarations with `make generate manifests`. Review generated changes and include them in the same pull request. `make verify` checks for drift.
 
@@ -123,4 +123,4 @@ Keep one behavior change per pull request. Link any related issue, explain the u
 
 Update [the reference](docs/reference.md) and [chart guide](docs/helm.md) when applicable. Add a short entry under [Unreleased](CHANGELOG.md#unreleased) for user-facing changes. Keep examples free of private data.
 
-CI runs race-enabled tests, formatting and packaging checks, dependency integrity checks and component-specific safeguards. Dependabot proposes dependency updates separately. See [implementation notes](docs/maintainers/architecture.md), [Bedrock QA](docs/maintainers/bedrock.md), [CI administration](docs/maintainers/ci.md) and the [release runbook](docs/maintainers/publishing.md) for repository procedures.
+See [implementation notes](docs/maintainers/architecture.md), [Bedrock QA](docs/maintainers/bedrock.md) and the [release runbook](docs/maintainers/publishing.md) for repository procedures.

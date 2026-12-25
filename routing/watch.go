@@ -2,7 +2,6 @@ package routing
 
 import (
 	"context"
-	"crypto/sha256"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -53,7 +52,7 @@ type Watcher struct {
 	apply func(*Snapshot)
 	log   *slog.Logger
 
-	icons   map[[sha256.Size]byte]bool
+	icons   map[string]bool
 	pending chan struct{}
 	// waits takes a WaitForBuild's channel, closed once a snapshot whose
 	// build started after the loop received it was applied.
@@ -94,9 +93,6 @@ func (t *Watcher) WaitForBuild(ctx context.Context) error {
 func (t *Watcher) Start(ctx context.Context) error {
 	if err := t.watch(ctx); err != nil {
 		return err
-	}
-	if !t.cache.WaitForCacheSync(ctx) {
-		return ctx.Err()
 	}
 	t.trigger()
 	var waiting []chan struct{}
@@ -204,22 +200,18 @@ func (t *Watcher) build(ctx context.Context) (*Snapshot, error) {
 }
 
 // The watcher builds serially. Carry only validation results used in this
-// snapshot forward, never route state or image data.
+// snapshot forward, never route state.
 func (t *Watcher) snapshot(in Input) *Snapshot {
-	const maxIcons = 4096
-	next := make(map[[sha256.Size]byte]bool, len(t.icons))
+	next := make(map[string]bool, len(t.icons))
 	s := build(t.opts, in, func(icon string) bool {
-		key := sha256.Sum256([]byte(icon))
-		if valid, ok := next[key]; ok {
+		if valid, ok := next[icon]; ok {
 			return valid
 		}
-		valid, ok := t.icons[key]
+		valid, ok := t.icons[icon]
 		if !ok {
 			valid = validJavaIcon(icon)
 		}
-		if len(next) < maxIcons {
-			next[key] = valid
-		}
+		next[icon] = valid
 		return valid
 	})
 	t.icons = next

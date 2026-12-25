@@ -16,7 +16,7 @@ Pull requests and merge groups run the same four checks with read-only tokens. T
 
 | Check | Coverage |
 | --- | --- |
-| `Lint` | Action pins, clean module verification, workflow lint, Go lint, tidy, generated files and vet |
+| `Lint` | Action pins, workflow lint, Go lint, tidy, generated files and vet |
 | `Test` | Full race suite with Kubernetes 1.36 plus the API server tests on 1.35 and 1.37 |
 | `Build` | Gateway build, chart, install bundle, release configuration and release scripts |
 | `Docs` | Documentation site and its links |
@@ -31,4 +31,4 @@ Gateway squash-merges each PR, so the [PR title](../CONTRIBUTING.md#commits-and-
 
 ## Builds on main
 
-Dev Release runs the checks again on `main`, then publishes the development image and [the site](../site/README.md#publish). Pushes take turns, and a newer push replaces one that is still waiting.
+Dev Release runs the checks again on `main`, which fills the caches that later pull requests restore. It then publishes the development image and [the site](../site/README.md#publish). Pushes take turns, and a newer push replaces one that is still waiting.

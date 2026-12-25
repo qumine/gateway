@@ -2,13 +2,13 @@
 
 Look up [Helm values](https://gateway.qumine.io/docs/values/), [chart defaults](https://gateway.qumine.io/downloads/values.yaml) or [command-line flags](flags.md). For a first installation, follow the [quickstart](quickstart.md).
 
-The [latest stable release](https://github.com/qumine/gateway/releases/latest) is available as `ghcr.io/qumine/gateway:latest`. Install the matching chart from `oci://ghcr.io/qumine/charts/qumine-gateway`. See [how Helm selects an image](helm.md#choosing-a-release).
+For behavior, see [routes and listeners](routes.md), [status and drain](status.md), [connections and limits](connections.md) and the [implementation notes](maintainers/architecture.md). For other deployments, compare the [release manifests](manifests.md) and [upgrade steps](upgrades.md).
 
 The chart enables Java by default. Set `gateway.javaEnabled=false` with `bedrock.enabled=true` for [separate Java and Bedrock releases](helm.md#separate-java-and-bedrock-releases). Simple Voice Chat requires Java. Every release serving Bedrock requires one replica and numeric advertise addresses.
 
 ## Explain a hostname
 
-Use the [standalone CLI or kubectl plugin](releases.md#install-the-diagnostics-cli) with the same Gateway scope as the deployment. For plugin use, replace `qumine-gateway` with `kubectl qumine-gateway`. From source, use `go run ./cmd/qumine-gateway`. The image still supports `gateway explain HOST`. For the [quickstart](quickstart.md), use the listener port 25565 even when the local port forward uses 25566.
+Use the [standalone CLI or kubectl plugin](releases.md#install-the-diagnostics-cli) with the same Gateway scope as the deployment. For plugin use, replace `qumine-gateway` with `kubectl qumine-gateway`. From source, use `go run ./cmd/qumine-gateway`. The image still supports `gateway explain HOST`. Pass the Gateway listener port with `--port`, even when players use another public port. For the [quickstart](quickstart.md), this is 25565 although the local port forward uses 25566.
 
 ```sh
 qumine-gateway explain localhost --gateway qumine-system/minecraft
@@ -35,53 +35,3 @@ Add `--replicas` to either format to list replica Leases for the exact process s
 - A single list cannot reproduce the writer’s local observation times or account for deleted Leases still within their safety window. Never use this evidence to decide a drain is complete.
 
 Use the usual kubeconfig or `--kubeconfig PATH`. The caller needs cluster-wide list access to GatewayClasses, Gateways, MinecraftRoutes and Namespaces, plus permission to get referenced Services and list EndpointSlices in their namespaces. A completed explanation exits 0 even for a mismatch. Configuration or API errors exit 1 and invalid arguments exit 2.
-
-## Architecture
-
-The platform team supplies a GatewayClass with controller `gateway.qumine.io/minecraft` and a Gateway with named listeners. A MinecraftRoute connects listeners to a Service in the route's namespace. Every replica watches routes and EndpointSlices. One elected replica reports conditions.
-
-## Routing
-
-[Look up MinecraftRoute fields and listener rules](routes.md), including namespace policy, exact and wildcard matches, conflicts and backend port selection.
-
-## Data plane
-
-[Java connections](connections.md#java) carry the original handshake to a ready endpoint. An unavailable route can [customize status and join messages](routes.md#unavailable-response), answer pings, request a wake or [hold the player](hold.md).
-
-Incoming [PROXY v2](helm.md#incoming-proxy-v2) is disabled by default. With trusted CIDRs configured, Gateway checks the TCP peer before reading a header. Only a v2 PROXY command with TCP over IPv4 or IPv6 is accepted. Gateway skips framed TLVs and closes untrusted, plain or malformed connections before routing or waking a server. The header and Minecraft handshake share one deadline. Routing still uses the Java hostname and listener port. The source IP determines hold limits. A route with `spec.proxyProtocol: V2` gets a new header with the original source and destination addresses and ports.
-
-Each replica shares [Java limits](flags.md#connections-and-shutdown) across listeners. A pending slot covers handshake reading, backend dialing and handshake replay, or the local reply and close. Forwarded sessions and admitted holds release the slot. Players waiting on the same route and endpoints share one slot per readiness probe. If no slot is available, the probe retries on the next tick. At capacity, Gateway closes new sockets before reading a hostname or requesting a wake. Existing sessions continue.
-
-A supported join over a hold limit gets the normal retry message and can still request a wake. Status pings never request a wake. See [Helm configuration](helm.md), [refusal metrics](monitoring.md) and the [Grafana dashboard and Prometheus alerts](monitoring.md#dashboard-and-alerts).
-
-## Simple Voice Chat data plane
-
-[Voice limits](connections.md#voice) apply per listener and replica. Use the [bridge guide](voice.md) to add a shared UDP port.
-
-## Bedrock data plane
-
-Under `spec.unavailable`, `bedrockWakePolicy` can restrict the administrator’s wake policy. `bedrockJoinWaitTimeout` requests a [bounded POST wait](bedrock.md#wait-for-startup) after wake. The gateway caps this at `--bedrock-join-wait-timeout` (default 0s, maximum 30s). Java holds are independent.
-
-[Bedrock signaling and media](connections.md#bedrock) must reach the same replica. For [external UDP forwarding](helm.md#bedrock-and-upgrades), set `--bedrock-advertise-port` to the public UDP port. Use the Gateway listener port for `gateway explain --port`. The selected route and endpoint pair must remain available through the first UDP binding. See [native and cross-play routes](bedrock.md).
-
-## Status and the Programmed acknowledgement
-
-The Java, Bedrock and Voice columns summarize per-protocol backend availability. [Read route status](status.md) before draining a backend. Match each condition to the current generation and check endpoint readiness separately.
-
-## Running it
-
-Compare [release manifests and Helm](manifests.md), then review [upgrade and rollback steps](upgrades.md).
-
-## Guarantees and limits
-
-When a route spans multiple Gateways, check [activity reports](status.md#counters) for each Gateway before treating a world as idle.
-
-[Connection limits](connections.md) cover session lifetime, reloads and shutdown. [Replica leases](status.md#replica-readiness) govern new joins and route acknowledgements. They also let peers [report activity during a partial status outage](status.md#counters).
-
-## Design notes
-
-See the [architecture and protocol notes](maintainers/architecture.md) for implementation details.
-
-## Develop
-
-Use the [contributor guide](../CONTRIBUTING.md) to run local checks.

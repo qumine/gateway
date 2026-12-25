@@ -23,7 +23,7 @@ const groups = {
     'gateway.createClass': 'Set to `false` to use a class managed separately.',
     'gateway.javaEnabled': 'Expose Java on TCP. Disable for a [Bedrock-only release](helm.md#separate-java-and-bedrock-releases). Simple Voice Chat requires Java.',
     'gateway.javaPort': 'Public TCP listener and Service port. Choose an unprivileged port through 65535 distinct from probes, metrics and any other listener.',
-    'gateway.allowedNamespaces.from': 'Gateway API defaults to `Same`. The chart allows `All`. Use `Selector` with `gateway.allowedNamespaces.selector` for [shared clusters](helm.md#public-access). `None` blocks attachment where supported by your API.',
+    'gateway.allowedNamespaces.from': 'Gateway API defaults to `Same`. The chart allows `All`. Use `Selector` with `gateway.allowedNamespaces.selector` for [shared clusters](helm.md#public-access).',
     'service.type': '`LoadBalancer` may provision a public address. Use `ClusterIP` for [local tests](quickstart.md) or `NodePort` for node access.',
     'service.annotations': 'Provider-specific string map on the game Service, for example `{example.org/network: "private"}`. Replace with a key your provider supports.',
   },

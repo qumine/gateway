@@ -13,7 +13,7 @@ Install the upstream [Gateway API CRDs](quickstart.md#1-install-the-gateway) fir
 Download and [verify the latest stable release](releases.md#verify-a-release) before applying files. The release bundle pins the release image. The repository [Deployment](../config/gateway/deployment.yaml) uses a local development image. Both target `qumine-system/minecraft` and use `qumine-gateway-minecraft` for the workload and Service.
 
 - The LoadBalancer exposes 25565/TCP and 19132/TCP and UDP even before you enable Bedrock. Review cost, firewall and address exposure first. The Service uses `externalTrafficPolicy: Local` for client addresses and `sessionAffinity: ClientIP`.
-- Adapt the [GatewayClass](../config/samples/gatewayclass.yaml) and [Gateway](../config/samples/gateway.yaml) samples. Reuse an existing compatible class if available. The sample permits **all namespaces**. Restrict attachment before publishing on a shared cluster.
+- Adapt the [GatewayClass](../config/samples/gatewayclass.yaml) and [Gateway](../config/samples/gateway.yaml) samples. Reuse an existing class if its controller is `gateway.qumine.io/minecraft`. The sample permits **all namespaces**. Restrict attachment before publishing on a shared cluster.
 - Keep the Deployment's `--gateway`, the Pod label `gateway.networking.k8s.io/gateway-name`, Service selector and network policies aligned. Declare every new listener port in the workload and Service. The raw samples omit voice.
 - Review [flag defaults](flags.md) and update the Pod grace period yourself if you change the drain or preStop delay.
 

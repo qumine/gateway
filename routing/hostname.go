@@ -55,7 +55,3 @@ func hostnameSpecificity(h string) int {
 	}
 	return 1 << 20
 }
-
-func normalizeHostname(h string) string {
-	return strings.ToLower(strings.TrimSuffix(h, "."))
-}

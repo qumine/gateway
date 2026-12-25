@@ -90,16 +90,11 @@ func (h Handshake) Hostname() string {
 
 // ServerHostname returns the hostname routes match: it drops everything
 // from the first NUL (Forge's "\x00FML2\x00" and similar markers), a port
-// and a trailing dot, and lowercases the rest.
+// and a trailing dot, and lowercases the rest. No route matches an IP
+// literal, so an IPv6 one keeps its brackets and port.
 func ServerHostname(addr string) string {
 	addr, _, _ = strings.Cut(addr, "\x00")
-	switch {
-	case strings.HasPrefix(addr, "["):
-		// A bracketed IPv6 literal, with or without a port.
-		if end := strings.IndexByte(addr, ']'); end > 0 {
-			addr = addr[1:end]
-		}
-	case strings.Count(addr, ":") == 1:
+	if strings.Count(addr, ":") == 1 {
 		addr, _, _ = strings.Cut(addr, ":")
 	}
 	addr = strings.TrimSuffix(addr, ".")

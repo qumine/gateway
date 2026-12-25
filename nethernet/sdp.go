@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"strconv"
 )
 
 const (
@@ -21,10 +20,7 @@ var (
 	// ErrSDPTooLarge is returned for an offer or answer over MaxSDPBytes or
 	// MaxSDPLines.
 	ErrSDPTooLarge = errors.New("nethernet: SDP too large")
-	// ErrSDPInvalid is returned for an offer or answer the rewrites can't
-	// handle: a NUL byte, a carriage return outside an end of line, an
-	// invalid or ambiguous ICE username fragment, or an answer without a
-	// media section.
+	// ErrSDPInvalid is returned for a malformed offer or answer.
 	ErrSDPInvalid = errors.New("nethernet: invalid SDP")
 	// ErrNoUfrag is returned for an answer without a=ice-ufrag.
 	ErrNoUfrag = errors.New("nethernet: SDP answer without a=ice-ufrag")
@@ -63,23 +59,13 @@ func lineText(raw []byte) []byte {
 	return raw[:n]
 }
 
-// attribute returns the name and value of an a= line (RFC 8866 §5.13);
-// ok is false for other lines.
-func attribute(text []byte) (name, value []byte, ok bool) {
-	rest, ok := bytes.CutPrefix(text, []byte("a="))
-	if !ok {
-		return nil, nil, false
+// attribute returns the name and value of an a= line (RFC 8866 §5.13), or
+// nothing for other lines.
+func attribute(text []byte) (name, value []byte) {
+	if rest, ok := bytes.CutPrefix(text, []byte("a=")); ok {
+		name, value, _ = bytes.Cut(rest, []byte(":"))
 	}
-	name, value, _ = bytes.Cut(rest, []byte(":"))
-	return name, value, true
-}
-
-// Both candidate attributes are removed. Only the end marker is
-// restored after the relay's candidates in an answer.
-func candidate(text []byte) (remove, end bool) {
-	name, _, _ := attribute(text)
-	end = string(name) == "end-of-candidates"
-	return end || string(name) == "candidate", end
+	return name, value
 }
 
 // RewriteOffer returns offer without its ICE candidates: every a=candidate
@@ -95,7 +81,9 @@ func RewriteOffer(offer []byte) ([]byte, error) {
 	}
 	out := make([]byte, 0, len(offer))
 	for raw := range bytes.Lines(offer) {
-		if remove, _ := candidate(lineText(raw)); !remove {
+		switch name, _ := attribute(lineText(raw)); string(name) {
+		case "candidate", "end-of-candidates":
+		default:
 			out = append(out, raw...)
 		}
 	}
@@ -113,69 +101,27 @@ func RewriteOffer(offer []byte) ([]byte, error) {
 // Answers without a=ice-ufrag are refused with ErrNoUfrag. Answers with an
 // invalid ufrag (RFC 8839 §5.4: 4 to 256 letters, digits, '+' or '/'), with
 // different ufrags, or without a media section are refused with
-// ErrSDPInvalid, as are the answers RewriteOffer refuses. addrs must have 1
-// to MaxAdvertiseAddresses addresses without zones, and port must not be 0.
+// ErrSDPInvalid. The limits and errors of RewriteOffer apply too. addrs must
+// have 1 to MaxAdvertiseAddresses addresses without zones, and port must not
+// be 0; both are the caller's to check.
 func RewriteAnswer(answer []byte, addrs []netip.Addr, port uint16) (ufrag string, out []byte, err error) {
-	if len(addrs) == 0 || len(addrs) > MaxAdvertiseAddresses {
-		return "", nil, fmt.Errorf("nethernet: %d addresses to advertise, want 1 to %d", len(addrs), MaxAdvertiseAddresses)
-	}
-	for _, a := range addrs {
-		if !a.IsValid() || a.Zone() != "" {
-			return "", nil, fmt.Errorf("nethernet: can't advertise address %q", a)
-		}
-	}
-	if port == 0 {
-		return "", nil, errors.New("nethernet: can't advertise port 0")
-	}
 	if err := validateLines(answer); err != nil {
 		return "", nil, err
-	}
-
-	sections := 0
-	for raw := range bytes.Lines(answer) {
-		text := lineText(raw)
-		if bytes.HasPrefix(text, []byte("m=")) {
-			sections++
-		}
-		if name, value, ok := attribute(text); ok && string(name) == "ice-ufrag" {
-			if !validUfrag(string(value)) {
-				return "", nil, fmt.Errorf("%w: invalid ICE username fragment", ErrSDPInvalid)
-			}
-			if ufrag != "" && ufrag != string(value) {
-				return "", nil, fmt.Errorf("%w: conflicting ICE username fragments", ErrSDPInvalid)
-			}
-			ufrag = string(value)
-		}
-	}
-	if ufrag == "" {
-		return "", nil, ErrNoUfrag
-	}
-	if sections == 0 {
-		return "", nil, fmt.Errorf("%w: no media section", ErrSDPInvalid)
 	}
 
 	eol := "\r\n"
 	if i := bytes.IndexByte(answer, '\n'); i >= 0 && (i == 0 || answer[i-1] != '\r') {
 		eol = "\n"
 	}
-	candidates := make([]byte, 0, 96*len(addrs))
+	var candidates []byte
 	for i, a := range addrs {
 		// RFC 8445 §5.1.2.1: host type preference 126, the local
 		// preference falling with each address, component 1.
 		priority := 126<<24 | (65535-i)<<8 | 255
-		candidates = append(candidates, "a=candidate:"...)
-		candidates = strconv.AppendInt(candidates, int64(i+1), 10)
-		candidates = append(candidates, " 1 udp "...)
-		candidates = strconv.AppendInt(candidates, int64(priority), 10)
-		candidates = append(candidates, ' ')
-		candidates = a.Unmap().AppendTo(candidates)
-		candidates = append(candidates, ' ')
-		candidates = strconv.AppendUint(candidates, uint64(port), 10)
-		candidates = append(candidates, " typ host"...)
-		candidates = append(candidates, eol...)
+		candidates = fmt.Appendf(candidates, "a=candidate:%d 1 udp %d %s %d typ host%s", i+1, priority, a.Unmap(), port, eol)
 	}
 
-	out = make([]byte, 0, len(answer)+sections*(len(candidates)+len("a=end-of-candidates\r\n")))
+	out = make([]byte, 0, len(answer)+len(candidates))
 	inSection, ended := false, false
 	endSection := func() {
 		if !inSection {
@@ -195,11 +141,28 @@ func RewriteAnswer(answer []byte, addrs []netip.Addr, port uint16) (ufrag string
 			endSection()
 			inSection, ended = true, false
 		}
-		if remove, end := candidate(text); remove {
-			ended = ended || end
+		switch name, value := attribute(text); string(name) {
+		case "ice-ufrag":
+			if !validUfrag(string(value)) {
+				return "", nil, fmt.Errorf("%w: invalid ICE username fragment", ErrSDPInvalid)
+			}
+			if ufrag != "" && ufrag != string(value) {
+				return "", nil, fmt.Errorf("%w: conflicting ICE username fragments", ErrSDPInvalid)
+			}
+			ufrag = string(value)
+		case "candidate":
+			continue
+		case "end-of-candidates":
+			ended = true
 			continue
 		}
 		out = append(out, raw...)
+	}
+	if ufrag == "" {
+		return "", nil, ErrNoUfrag
+	}
+	if !inSection {
+		return "", nil, fmt.Errorf("%w: no media section", ErrSDPInvalid)
 	}
 	endSection()
 	return ufrag, out, nil

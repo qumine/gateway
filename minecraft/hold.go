@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -171,38 +172,19 @@ func ConfigDisconnectPacket(message string) []byte {
 	return Frame(packetConfigDisconnect, appendNBTString(nil, message))
 }
 
-const maxNBTString = 0xFFFF
-
 // appendNBTString appends a network NBT string tag: the type byte, a uint16
-// length and modified UTF-8. A message too long for one tag is cut at a
-// character boundary.
+// length and modified UTF-8, which encodes each UTF-16 unit on its own.
 func appendNBTString(b []byte, s string) []byte {
 	enc := make([]byte, 0, len(s))
-	for _, r := range s {
-		var next []byte
+	for _, u := range utf16.Encode([]rune(s)) {
 		switch {
-		case r == 0:
-			next = []byte{0xC0, 0x80}
-		case r < 0x80:
-			next = []byte{byte(r)}
-		case r < 0x800:
-			next = []byte{0xC0 | byte(r>>6), 0x80 | byte(r&0x3F)}
-		case r < 0x10000:
-			next = []byte{0xE0 | byte(r>>12), 0x80 | byte(r>>6&0x3F), 0x80 | byte(r&0x3F)}
+		case u != 0 && u < 0x80:
+			enc = append(enc, byte(u))
+		case u < 0x800:
+			enc = append(enc, 0xC0|byte(u>>6), 0x80|byte(u&0x3F))
 		default:
-			// Modified UTF-8 encodes supplementary characters as the
-			// three-byte forms of their UTF-16 surrogates.
-			r -= 0x10000
-			hi, lo := 0xD800+(r>>10), 0xDC00+(r&0x3FF)
-			next = []byte{
-				0xE0 | byte(hi>>12), 0x80 | byte(hi>>6&0x3F), 0x80 | byte(hi&0x3F),
-				0xE0 | byte(lo>>12), 0x80 | byte(lo>>6&0x3F), 0x80 | byte(lo&0x3F),
-			}
+			enc = append(enc, 0xE0|byte(u>>12), 0x80|byte(u>>6&0x3F), 0x80|byte(u&0x3F))
 		}
-		if len(enc)+len(next) > maxNBTString {
-			break
-		}
-		enc = append(enc, next...)
 	}
 	b = append(b, 0x08) // TAG_String
 	b = binary.BigEndian.AppendUint16(b, uint16(len(enc)))

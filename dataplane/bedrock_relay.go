@@ -3,7 +3,6 @@ package dataplane
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net"
 	"net/netip"
 	"sync"
@@ -237,14 +236,14 @@ func (r *relay) serve() {
 	for {
 		n, from, err := r.pc.ReadFromUDPAddrPort(buf)
 		if err != nil {
-			if r.isClosed() || errors.Is(err, net.ErrClosed) {
+			if errors.Is(err, net.ErrClosed) {
 				return
 			}
 			backoff = retryRead(r.b.opts.Log, "bedrock", r.port, backoff, err, r.done)
 			continue
 		}
 		backoff = 0
-		if n > maxDatagram || !from.IsValid() {
+		if n > maxDatagram {
 			bedrockDrops["invalid"].Inc()
 			continue
 		}
@@ -255,17 +254,12 @@ func (r *relay) serve() {
 // receive relays a datagram from a client, binding a session for the first
 // STUN Binding Request of a registered username fragment.
 func (r *relay) receive(from netip.AddrPort, data []byte) {
-	// Normalize the session key but retain the socket's address for replies.
 	client := netip.AddrPortFrom(from.Addr().Unmap(), from.Port())
 	r.mu.Lock()
 	s := r.sessions[client]
 	if s == nil {
-		var err error
-		if s, err = r.bindLocked(client, from, data); s == nil {
+		if s = r.bindLocked(client, data); s == nil {
 			r.mu.Unlock()
-			if err != nil {
-				r.b.opts.Log.LogAttrs(r.hard, slog.LevelDebug, "bedrock relay: not bound", slog.Int("port", int(r.port)), slog.String("reason", "media dial failed"))
-			}
 			return
 		}
 	}
@@ -284,45 +278,45 @@ func (r *relay) stillReady(p *pending) bool {
 
 // bindLocked starts a session for a client's first datagram, or returns
 // nil.
-func (r *relay) bindLocked(client, from netip.AddrPort, data []byte) (*session, error) {
+func (r *relay) bindLocked(client netip.AddrPort, data []byte) *session {
 	if r.stopped {
 		bedrockDrops["stopped"].Inc()
-		return nil, nil
+		return nil
 	}
 	ufrag, _, err := nethernet.BindingUsername(data)
 	if err != nil {
 		bedrockDrops["malformed"].Inc()
-		return nil, nil
+		return nil
 	}
 	p := r.pending[ufrag]
 	if p == nil {
 		bedrockDrops["unknown"].Inc()
-		return nil, nil
+		return nil
 	}
 	if !r.stillReady(p) {
 		r.dropPending(ufrag, "unavailable")
 		bedrockDrops["unavailable"].Inc()
-		return nil, nil
+		return nil
 	}
 	upstream, err := r.b.opts.DialUDP(r.hard, p.media.String())
 	if err != nil {
 		bedrockDrops["dial"].Inc()
-		return nil, err
+		r.b.opts.Log.DebugContext(r.hard, "bedrock media dial failed", "route", p.route.String(), "port", r.port, "err", err)
+		return nil
 	}
 	// Apply can replace the snapshot while DialUDP is in progress.
 	if !r.stillReady(p) {
 		_ = upstream.Close()
 		r.dropPending(ufrag, "unavailable")
 		bedrockDrops["unavailable"].Inc()
-		return nil, nil
+		return nil
 	}
 	r.finishPending(ufrag, "bound")
-	s := &session{r: r, ufrag: ufrag, client: client, from: from, ip: p.client, upstream: upstream,
+	s := &session{r: r, ufrag: ufrag, client: client, ip: p.client, upstream: upstream,
 		count: &countedSession{hooks: r.b.opts.Hooks, route: p.route, delay: r.b.opts.CountDelay}}
 	s.touch()
 	r.sessions[client] = s
 	r.active[ufrag] = true
-	r.conns.Add(1)
 	s.stopHard = context.AfterFunc(r.hard, func() {
 		r.cut.Add(1)
 		s.end()
@@ -330,11 +324,10 @@ func (r *relay) bindLocked(client, from netip.AddrPort, data []byte) (*session, 
 	s.count.start()
 	openConnections.Inc()
 	bedrockSessions.Inc()
-	go s.pump()
-	return s, nil
+	r.conns.Go(s.pump)
+	return s
 }
 
-// sweep expires pending registrations and idle sessions.
 func (r *relay) sweep() {
 	now := time.Now()
 	var idle []*session
@@ -355,12 +348,10 @@ func (r *relay) sweep() {
 	}
 }
 
-// session is a client bound to a backend.
 type session struct {
 	r        *relay
 	ufrag    string
 	client   netip.AddrPort
-	from     netip.AddrPort
 	ip       netip.Addr
 	upstream net.Conn
 	count    *countedSession
@@ -392,7 +383,7 @@ func (s *session) pump() {
 			continue
 		}
 		s.touch()
-		if _, err := s.r.pc.WriteToUDPAddrPort(buf[:n], s.from); err != nil {
+		if _, err := s.r.pc.WriteToUDPAddrPort(buf[:n], s.client); err != nil {
 			bedrockDrops["client_write"].Inc()
 		}
 	}
@@ -405,10 +396,8 @@ func (s *session) end() {
 		_ = s.upstream.Close()
 		r := s.r
 		r.mu.Lock()
-		if r.sessions[s.client] == s {
-			delete(r.sessions, s.client)
-			delete(r.active, s.ufrag)
-		}
+		delete(r.sessions, s.client)
+		delete(r.active, s.ufrag)
 		r.b.limits.release(s.ip)
 		r.closeIfDoneLocked()
 		r.mu.Unlock()
@@ -416,6 +405,5 @@ func (s *session) end() {
 		s.count.close()
 		openConnections.Dec()
 		bedrockSessions.Dec()
-		r.conns.Done()
 	})
 }

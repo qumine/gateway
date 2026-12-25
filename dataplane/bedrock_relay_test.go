@@ -14,8 +14,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"sigs.k8s.io/controller-runtime/pkg/metrics"
-
 	"github.com/qumine/gateway/routing"
 )
 
@@ -74,18 +72,11 @@ func (c *memPacketConn) isClosed() bool {
 func (c *memPacketConn) send(from string, b []byte) {
 	c.in <- datagram{netip.MustParseAddrPort(from), b}
 }
-func udpAddr(s string) net.Addr                                      { return net.UDPAddrFromAddrPort(netip.MustParseAddrPort(s)) }
-func (c *memConn) RemoteAddr() net.Addr                              { return c.remote }
-func (c *memConn) LocalAddr() net.Addr                               { return udpAddr("10.1.0.1:40000") }
-func (c *memConn) SetDeadline(time.Time) error                       { return nil }
-func (c *memConn) SetReadDeadline(time.Time) error                   { return nil }
-func (c *memConn) SetWriteDeadline(time.Time) error                  { return nil }
-func (c *memConn) reply(b []byte)                                    { c.in <- b }
-func (n *memNet) dial(_ context.Context, a string) (net.Conn, error) { return n.add(a), nil }
 
 // memConn is a session's socket to a backend in memory.
 type memConn struct {
-	remote    net.Addr
+	net.Conn
+	remote    string
 	in, out   chan []byte
 	closed    chan struct{}
 	closeOnce sync.Once
@@ -115,18 +106,20 @@ func (c *memConn) Close() error {
 	return nil
 }
 
+func (c *memConn) reply(b []byte) { c.in <- b }
+
 // memNet hands out the sessions' sockets.
 type memNet struct {
 	mu    sync.Mutex
 	conns []*memConn
 }
 
-func (n *memNet) add(a string) *memConn {
+func (n *memNet) dial(_ context.Context, a string) (net.Conn, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	c := &memConn{remote: udpAddr(a), in: make(chan []byte, 64), out: make(chan []byte, 64), closed: make(chan struct{})}
+	c := &memConn{remote: a, in: make(chan []byte, 64), out: make(chan []byte, 64), closed: make(chan struct{})}
 	n.conns = append(n.conns, c)
-	return c
+	return c, nil
 }
 
 func (n *memNet) all() []*memConn {
@@ -235,7 +228,7 @@ func TestRelayBindsAndCopies(t *testing.T) {
 		rt.pc.send(client, stun)
 		synctest.Wait()
 		conns := rt.net.all()
-		if len(conns) != 1 || conns[0].remote.String() != mediaEndpoint.String() {
+		if len(conns) != 1 || conns[0].remote != mediaEndpoint.String() {
 			t.Fatalf("sessions' sockets = %v", conns)
 		}
 		up := conns[0]
@@ -287,26 +280,9 @@ func TestRelayDrops(t *testing.T) {
 	})
 }
 
-// Compare deltas because the process registry also serves other relay tests.
-func resultCounts(t *testing.T, family string) map[string]float64 {
-	t.Helper()
-	families, err := metrics.Registry.Gather()
-	if err != nil {
-		t.Fatal(err)
-	}
-	counts := map[string]float64{}
-	for _, f := range families {
-		if f.GetName() == family {
-			for _, m := range f.Metric {
-				counts[m.Label[0].GetValue()] = m.GetCounter().GetValue()
-			}
-		}
-	}
-	return counts
-}
-
 func TestRelayExpiry(t *testing.T) {
-	before := resultCounts(t, "qumine_gateway_bedrock_joins_total")
+	checkIncrease(t, bedrockJoins["expired"], 1)
+	checkIncrease(t, bedrockJoins["bound"], 1)
 	synctest.Test(t, func(t *testing.T) {
 		rt := newRelayTest(t, BedrockOptions{CountDelay: time.Second})
 		rt.register(t, "PendingOnly", "198.51.100.30")
@@ -355,10 +331,6 @@ func TestRelayExpiry(t *testing.T) {
 			t.Errorf("limits = %d %v", l.total, l.byIP)
 		}
 	})
-	after := resultCounts(t, "qumine_gateway_bedrock_joins_total")
-	if after["expired"]-before["expired"] != 1 || after["bound"]-before["bound"] != 1 {
-		t.Fatalf("expected one expiry and one bound session: %v -> %v", before, after)
-	}
 }
 
 func TestRelayLimits(t *testing.T) {
@@ -426,7 +398,6 @@ func TestRelayStopKeepsSessions(t *testing.T) {
 		if n := len(rt.net.all()); n != 1 || rt.pc.isClosed() {
 			t.Errorf("sessions = %d, socket closed %v", n, rt.pc.isClosed())
 		}
-		// Revived, it serves again.
 		if !rt.r.revive() {
 			t.Fatal("revive failed with a session left")
 		}

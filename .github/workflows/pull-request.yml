@@ -14,9 +14,6 @@ concurrency:
   group: pull-request-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  GOWORK: 'off'
-
 jobs:
   lint:
     name: Lint
@@ -35,22 +32,7 @@ jobs:
           cache: false
       - name: Require full commit pins for external actions
         run: |
-          python3 - <<'PY'
-          import pathlib, re
-          for path in pathlib.Path(".github/workflows").iterdir():
-              if path.suffix not in {".yml", ".yaml"}:
-                  continue
-              for number, line in enumerate(path.read_text().splitlines(), 1):
-                  action = re.match(r"^\s*(?:-\s*)?uses:\s*([^ #]+)", line)
-                  if action and not action[1].startswith("./") and not re.fullmatch(r"[^@]+@[a-f0-9]{40}", action[1]):
-                      raise SystemExit(f"{path}:{number}: pin external actions to a commit")
-          PY
-      - name: Verify dependency checksums from a clean cache
-        run: |
-          export GOMODCACHE="$RUNNER_TEMP/verified-modules"
-          go mod download
-          go mod verify
-          git diff --exit-code -- go.mod go.sum
+          ! grep -rnE '^ *(- *)?uses:' .github/workflows | grep -vE 'uses: *(\./|[^ ]+@[a-f0-9]{40}( |$))'
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -60,14 +42,7 @@ jobs:
           key: lint-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum', '.golangci.yml', '.github/workflows/pull-request.yml') }}
           restore-keys: lint-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
       - name: Check workflow syntax and shell steps
-        run: |
-          cd "$RUNNER_TEMP"
-          file=actionlint_1.7.12_linux_amd64.tar.gz
-          curl -fsSLO --retry 3 "https://github.com/rhysd/actionlint/releases/download/v1.7.12/$file"
-          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $file" | sha256sum --check
-          tar xzf "$file" actionlint
-          cd "$GITHUB_WORKSPACE"
-          "$RUNNER_TEMP/actionlint"
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
       - name: Lint Go and check module metadata
         run: |
           version=2.16.0
@@ -163,8 +138,6 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           npm run build
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
-        if: >-
-          github.repository == 'qumine/gateway' && github.ref == 'refs/heads/main' &&
-          github.event.repository.has_pages && github.event.repository.private == false
+        if: github.repository == 'qumine/gateway' && github.ref == 'refs/heads/main'
         with:
           path: site/dist

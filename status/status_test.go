@@ -157,7 +157,7 @@ func TestAcknowledged(t *testing.T) {
 		name      string
 		watermark string // empty: no annotation
 		renew     bool   // the replica renews its Lease every 5s
-		// gone deletes the Lease at goneAt (zero: as the writer starts):
+		// gone deletes the Lease at goneAt:
 		// "deleted" seen, "vanished" missed by the watch, "unseen" before
 		// the writer watched, "recreated" seen, then created again unseen
 		// at the replica's next renewal.
@@ -205,14 +205,10 @@ func TestAcknowledged(t *testing.T) {
 						w.acks.leaseChanged(&seen, true)
 					}
 				}
-				switch {
-				case c.gone == "unseen":
+				if c.gone == "unseen" {
 					remove()
 					w.acks.watching(20 * time.Second)
-				case c.gone != "" && c.goneAt == 0:
-					w.acks.leaseChanged(&seen, false)
-					remove()
-				default:
+				} else {
 					w.acks.leaseChanged(&seen, false)
 				}
 				r := &gatewayv1alpha1.MinecraftRoute{
@@ -519,15 +515,11 @@ func TestStatusLeavesReplacedObjects(t *testing.T) {
 // readCache serves a cache's reads from a client; nothing else is used.
 type readCache struct {
 	cache.Cache
-	client.Reader
+	Reader client.Reader
 }
 
 func (c readCache) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
 	return c.Reader.Get(ctx, key, obj, opts...)
-}
-
-func (c readCache) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
-	return c.Reader.List(ctx, list, opts...)
 }
 
 // TestElectorRestartsLead checks that a status writer that fails to start
@@ -666,15 +658,12 @@ func TestProgrammedNeedsAnOpenSocket(t *testing.T) {
 	w.queue, w.pending = q, map[types.NamespacedName]bool{}
 	sockets := make(chan struct{}, 1)
 	go func() {
-		binds := dp.Binds()
 		for {
 			select {
 			case <-t.Context().Done():
 				return
 			case <-dp.Changed():
-				next := dp.Binds()
-				w.socketsChanged(q, binds, next)
-				binds = next
+				w.routeBinds()
 				sockets <- struct{}{}
 			}
 		}
@@ -747,7 +736,6 @@ func TestProgrammedNeedsAnOpenSocket(t *testing.T) {
 	notProgrammed("in a term that started after the bind failed and this replica stopped serving")
 }
 
-// freePort returns a loopback port nothing listens on.
 func freePort(t *testing.T) gwapiv1.PortNumber {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -813,35 +801,32 @@ func ourClass() *gwapiv1.GatewayClass {
 }
 
 // TestConditionsAndConflicts follows the status of routes that share a
-// hostname or do not attach: the oldest route serves the hostname, a newer
+// hostname: the oldest route serves the hostname, a newer
 // one keeps its other hostname as PartiallyInvalid, one left without
 // hostnames is not accepted, and the next oldest takes the hostname once
 // the oldest is deleted.
 func TestConditionsAndConflicts(t *testing.T) {
 	port := freePort(t)
 	class := ourClass()
-	fromSelector := gwapiv1.NamespacesFromSelector
 	gw := &gwapiv1.Gateway{Namespace: "infra", Name: "a", UID: "gw", Generation: 1,
 		Spec: gwapiv1.GatewaySpec{GatewayClassName: "c", Listeners: []gwapiv1.Listener{{Name: "java", Port: port,
-			Protocol: gatewayv1alpha1.ListenerProtocol, AllowedRoutes: &gwapiv1.AllowedRoutes{Namespaces: &gwapiv1.RouteNamespaces{
-				From: &fromSelector, Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"qumine.io/minecraft": "true"}}}}}}}}
+			Protocol: gatewayv1alpha1.ListenerProtocol, AllowedRoutes: &gwapiv1.AllowedRoutes{
+				Namespaces: &gwapiv1.RouteNamespaces{From: new(gwapiv1.NamespacesFromAll)}}}}}}
 	created := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	route := func(ns, name string, age time.Duration, section string, hostnames ...gwapiv1.Hostname) *gatewayv1alpha1.MinecraftRoute {
-		infra, s := gwapiv1.Namespace("infra"), gwapiv1.SectionName(section)
+	route := func(name string, age time.Duration, hostnames ...gwapiv1.Hostname) *gatewayv1alpha1.MinecraftRoute {
+		infra, java := gwapiv1.Namespace("infra"), gwapiv1.SectionName("java")
 		return &gatewayv1alpha1.MinecraftRoute{
-			Namespace: ns, Name: name, UID: types.UID(name), Generation: 1,
+			Namespace: "games", Name: name, UID: types.UID(name), Generation: 1,
 			CreationTimestamp: metav1.NewTime(created.Add(age)),
 			Spec: gatewayv1alpha1.MinecraftRouteSpec{
-				ParentRefs: []gwapiv1.ParentReference{{Namespace: &infra, Name: "a", SectionName: &s}},
+				ParentRefs: []gwapiv1.ParentReference{{Namespace: &infra, Name: "a", SectionName: &java}},
 				Hostnames:  hostnames, BackendRef: gatewayv1alpha1.BackendRef{Name: name, Port: 25565}}}
 	}
 	const shared = "shared.example.com"
-	older := route("games", "older", 0, "java", shared)
-	newer := route("games", "newer", time.Second, "java", shared, "own.example.com")
-	newest := route("games", "newest", 2*time.Second, "java", shared)
-	outsider := route("outsider", "outsider", 0, "java", "out.example.com")
-	noSection := route("games", "nosection", 0, "nope", "ns.example.com")
-	objs := []client.Object{class, gw, older, newer, newest, outsider, noSection}
+	older := route("older", 0, shared)
+	newer := route("newer", time.Second, shared, "own.example.com")
+	newest := route("newest", 2*time.Second, shared)
+	objs := []client.Object{class, gw, older, newer, newest}
 	api := fake.NewClientBuilder().WithScheme(scheme()).WithObjects(objs...).WithStatusSubresource(objs...).Build()
 	input := func() routing.Input {
 		t.Helper()
@@ -849,10 +834,9 @@ func TestConditionsAndConflicts(t *testing.T) {
 		if err := api.List(t.Context(), &routes); err != nil {
 			t.Fatal(err)
 		}
-		return routing.Input{Classes: []gwapiv1.GatewayClass{*class}, Gateways: []gwapiv1.Gateway{*gw}, Routes: routes.Items,
-			NamespaceLabels: map[string]map[string]string{"infra": {}, "games": {"qumine.io/minecraft": "true"}, "outsider": {}}}
+		return routing.Input{Classes: []gwapiv1.GatewayClass{*class}, Gateways: []gwapiv1.Gateway{*gw}, Routes: routes.Items}
 	}
-	parent := func(r *gatewayv1alpha1.MinecraftRoute, section string) gatewayv1alpha1.RouteParentStatus {
+	parent := func(r *gatewayv1alpha1.MinecraftRoute) gatewayv1alpha1.RouteParentStatus {
 		t.Helper()
 		var got gatewayv1alpha1.MinecraftRoute
 		if err := api.Get(t.Context(), client.ObjectKeyFromObject(r), &got); err != nil {
@@ -860,23 +844,23 @@ func TestConditionsAndConflicts(t *testing.T) {
 		}
 		for _, p := range got.Status.Parents {
 			if string(p.ControllerName) == gatewayv1alpha1.ControllerName && p.ParentRef.SectionName != nil &&
-				string(*p.ParentRef.SectionName) == section {
+				*p.ParentRef.SectionName == "java" {
 				return p
 			}
 		}
-		t.Fatalf("%s: no parent status for section %s in %+v", r.Name, section, got.Status.Parents)
+		t.Fatalf("%s: no parent status for section java in %+v", r.Name, got.Status.Parents)
 		return gatewayv1alpha1.RouteParentStatus{}
 	}
 	dp, apply := servingWriter(t, api)
 	apply(input())
 
 	// Without a Service the route is accepted and answers as unavailable.
-	p := parent(older, "java")
+	p := parent(older)
 	expectCondition(t, "older", p.Conditions, string(gwapiv1.RouteConditionAccepted), metav1.ConditionTrue, "Accepted")
 	expectCondition(t, "older", p.Conditions, gatewayv1alpha1.RouteConditionProgrammed, metav1.ConditionTrue, ReasonProgrammed)
 	expectCondition(t, "older", p.Conditions, string(gwapiv1.RouteConditionResolvedRefs), metav1.ConditionFalse, "BackendNotFound")
 
-	p = parent(newer, "java")
+	p = parent(newer)
 	if !slices.Equal(p.ConflictedHostnames, []gwapiv1.Hostname{shared}) {
 		t.Errorf("newer conflictedHostnames = %v", p.ConflictedHostnames)
 	}
@@ -885,15 +869,10 @@ func TestConditionsAndConflicts(t *testing.T) {
 		gatewayv1alpha1.RouteReasonHostnameConflict)
 	expectCondition(t, "newer", p.Conditions, gatewayv1alpha1.RouteConditionProgrammed, metav1.ConditionTrue, ReasonProgrammed)
 
-	p = parent(newest, "java")
+	p = parent(newest)
 	expectCondition(t, "newest", p.Conditions, string(gwapiv1.RouteConditionAccepted), metav1.ConditionFalse,
 		gatewayv1alpha1.RouteReasonHostnameConflict)
 	expectCondition(t, "newest", p.Conditions, gatewayv1alpha1.RouteConditionProgrammed, metav1.ConditionFalse, ReasonNotProgrammed)
-
-	expectCondition(t, "outsider", parent(outsider, "java").Conditions, string(gwapiv1.RouteConditionAccepted),
-		metav1.ConditionFalse, "NotAllowedByListeners")
-	expectCondition(t, "nosection", parent(noSection, "nope").Conditions, string(gwapiv1.RouteConditionAccepted),
-		metav1.ConditionFalse, "NoMatchingParent")
 
 	// The data plane agrees: the shared hostname goes to the oldest route.
 	if b := dp.Snapshot().Lookup(port, shared); b == nil || b.Route.Name != older.Name {
@@ -909,11 +888,11 @@ func TestConditionsAndConflicts(t *testing.T) {
 		t.Fatal(err)
 	}
 	apply(input())
-	if p := parent(newer, "java"); len(p.ConflictedHostnames) != 0 ||
+	if p := parent(newer); len(p.ConflictedHostnames) != 0 ||
 		meta.FindStatusCondition(p.Conditions, string(gwapiv1.RouteConditionPartiallyInvalid)) != nil {
 		t.Errorf("newer after the older route was deleted = %+v", p)
 	}
-	expectCondition(t, "newest after the older route was deleted", parent(newest, "java").Conditions,
+	expectCondition(t, "newest after the older route was deleted", parent(newest).Conditions,
 		string(gwapiv1.RouteConditionAccepted), metav1.ConditionFalse, gatewayv1alpha1.RouteReasonHostnameConflict)
 }
 

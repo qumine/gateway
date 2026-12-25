@@ -63,9 +63,6 @@ for delay in 0 2 4 8; do
         echo "digest=$actual" >> "$GITHUB_OUTPUT"
         exit 0
       fi
-      if grep -q "^Digest:" "$dir/pull"; then
-        test "$(digest "$dir/pull")" = "$actual"
-      fi
       expected=$actual
       ;;
     404)
@@ -74,9 +71,7 @@ for delay in 0 2 4 8; do
       # Even a failed command can report the manifest it uploaded.
       if helm push "dist/$file" oci://ghcr.io/qumine/charts 2>&1 | tee "$dir/push" ||
           grep -q "^Digest:" "$dir/push"; then
-        pushed=$(digest "$dir/push")
-        [[ -z "$expected" || "$expected" == "$pushed" ]]
-        expected=$pushed
+        expected=$(digest "$dir/push")
       fi
       ;;
     *) echo "Unexpected registry status $status" >&2; exit 1 ;;

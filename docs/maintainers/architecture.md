@@ -30,7 +30,7 @@
 
 **Every replica** watches the cluster, builds snapshots and serves connections from its own cache. A new snapshot takes effect atomically for new connections. Sockets open and close at runtime as listeners change. Existing Java connections and Bedrock media sessions survive configuration changes. Voice checks the active snapshot on every packet.
 
-Each watcher keeps the validation results for up to 4,096 distinct Java icons from its last snapshot. It keys both valid and invalid results by the SHA-256 digest of the complete data URI. Changed icons and cache misses go through the same PNG checks as a standalone `routing.Build`. The watcher still rebuilds every binding and computes the route watermark on every pass.
+Each watcher keeps the validation results, valid and invalid, for the Java icons in its last snapshot. Changed icons and cache misses go through the same PNG checks as a standalone `routing.Build`. The watcher still rebuilds every binding and computes the route watermark on every pass.
 
 **One elected replica** writes the status of routes, Gateways and GatewayClasses. It runs its own election loop (client-go `leaderelection` on the Lease `qumine-gateway-<scope hash>`), not a controller-runtime manager's, because losing that election exits the process and would drop every player.
 
@@ -40,18 +40,13 @@ Each watcher keeps the validation results for up to 4,096 distinct Java icons fr
 
 For each connection:
 
-1. **Handshake.** Any protocol number is accepted for the Java 1.7+ handshake layout with status, login or transfer intent. Gateway reads it within `--handshake-timeout` and allows 4096 bytes for the address, including Java 26.4 properties or a mod-loader suffix. A ready backend gets the original handshake byte for byte and must support that client version. A first byte of `0xFE` is a legacy ping, unless the next two bytes continue a modern handshake frame (frames of 126 + 128·n bytes start with `0xFE` too). The 1.6 form carries a hostname and is forwarded to an available backend, or answered with the unavailable MOTD in the legacy kick format. Older forms carry no hostname and are closed gracefully. Malformed input, an unknown hostname, or a replica that is not serving closes the connection.
+1. **Handshake.** With `--java-proxy-v2-trusted-cidrs`, Gateway first requires a PROXY v2 header from a trusted peer. The header then supplies the client's address and the address it connected to. Any protocol number is accepted for the Java 1.7+ handshake layout with status, login or transfer intent. Gateway reads it within `--handshake-timeout` and allows 4096 bytes for the address, including Java 26.4 properties or a mod-loader suffix. A ready backend gets the original handshake byte for byte and must support that client version. A first byte of `0xFE` is a legacy ping, unless the next two bytes continue a modern handshake frame (frames of 126 + 128·n bytes start with `0xFE` too). The 1.6 form carries a hostname and is forwarded to an available backend, or answered with the unavailable MOTD in the legacy kick format. Older forms carry no hostname and are closed gracefully. Malformed input, an unknown hostname, or a replica that is not serving closes the connection.
 2. **Backend.** It dials a ready endpoint (random start, up to two tries, `--backend-dial-timeout` each) and forwards to it only if, once the dial succeeded, it is still a ready endpoint of the same route, with the route's settings at that point. With `proxyProtocol: V2` it first writes a PROXY v2 header with the client's address and the address the client connected to. It replays the bytes already read and copies both ways. A clean end of one direction half-closes the other side, which then has 30 seconds to finish. An error tears down both sides.
 3. **Unavailable response.** This applies when the route has `spec.drain`, no ready endpoint, an unresolved backend, or the dial fails, and when, while the dial ran, the route was drained, deleted or recreated, or the dialed endpoint stopped being ready. The response follows the route as it is after the dial, or as it was before, when it was deleted. A replica that stopped serving or began shutting down while the dial ran forwards nothing and requests no wake: it transfers a join it can hold to another replica right after the login, even if it serves again by then, and closes other connections.
    - Status intent: the Status Request is answered with `version.protocol` set to the client's protocol, zero online, optional `javaMaxPlayers` and `javaIcon`, and the [unavailable message](../routes.md#unavailable-response) (§ codes pass through), and the Ping with a Pong.
    - Login or transfer intent: with `unavailable.holdTimeout`, the gateway holds the player until the backend is available (below). Otherwise, or for clients it cannot hold, it sends a login Disconnect with the effective disconnect message as a JSON text component.
    - Without `spec.unavailable`, the connection is closed.
-   - **Hold** applies only to the [verified protocol profiles](../hold.md#who-is-held). An unrecognized client still requests a wake if configured and receives a login disconnect.
-     - The gateway answers Login Start with an offline Login Success (no authentication, no encryption) and keeps the client in the configuration phase, which the client shows as a loading screen, with a keep-alive every 10 seconds.
-     - Every 500 ms it checks for a ready endpoint on the undrained route. After a successful test dial, it sends a Transfer to the primary handshake hostname and port. Starting with 26.4, the packet includes the connection properties. The new connection has transfer intent and the backend handles authentication.
-     - After `holdTimeout`, or when the route stops asking for holds, disappears or is recreated, the client gets a configuration Disconnect with the current effective disconnect message (the last one, if the route disappeared).
-     - On shutdown, or when the replica stops serving, held clients are transferred right away, so they reconnect through another replica.
-     - At most `--max-held-connections` clients per replica; further joins get the login Disconnect.
+   - **Hold** applies only to the [verified protocol profiles](../hold.md#who-is-held). An unrecognized client still requests a wake if configured and receives a login disconnect. See the [hold protocol](hold.md#how-it-works).
    - The gateway half-closes and drains the client before closing, so the client reads the response instead of a reset.
 4. **Wake requests.** A join (login or transfer) that gets the unavailable response of a route with `wakeOnJoin` increments `status.wakeRequests`. Each replica increments at most once per route per 10 seconds. Joins inside that window are folded into one increment at its end, so every join is followed by an increment. Status pings never count.
 5. **Counted connections.** For logins, the gateway parses client frames (plain and uncompressed at this point) until the Encryption Response (login packet `0x01`) and then copies the stream unparsed. It gives up after 16 frames or on a frame over 32 KiB. A connection is counted once it stays open 60 seconds after its Encryption Response, and stops counting when it closes.
@@ -78,7 +73,7 @@ Bedrock clients from 26.60 join over NetherNet: an HTTP request for the server's
      - available: the offer is forwarded without its ICE candidates (`a=candidate`, `a=end-of-candidates`), so the backend learns only the relay's address, from its connectivity checks. A `200` answer comes back with its candidates replaced by one host candidate per advertise address on the public UDP port (`--bedrock-advertise-port`, defaulting to the listener port), and its ICE username fragment is registered with the relay for 30 seconds. An answer without a username fragment (or otherwise invalid) gives `502`; any other backend status passes unchanged. An offer or answer over 200 lines or with a NUL byte is refused;
      - over a session limit (below), or while the listener is closing: `503` before the backend is asked.
    - Other paths give `404`, other methods `405`.
-2. **Relay.** The first datagram from a client address must be a STUN Binding Request whose `USERNAME` starts with a registered username fragment; it binds that address to the backend endpoint the answer came from, through a UDP socket of its own, and a fragment binds once. Every later datagram from the address goes to that backend, and every datagram from there back to the client. Anything else (unknown fragments, non-STUN first datagrams, datagrams over 1500 bytes) is dropped, so the relay only sends to backends an answer named in the last 30 seconds. The client's STUN source IP need not match its signaling IP (carrier NAT can differ between TCP and UDP).
+2. **Relay.** The first datagram from a client address must be a STUN Binding Request whose `USERNAME` starts with a registered username fragment; it binds that address to the backend endpoint the answer came from, through a UDP socket of its own, and a fragment binds once. The hostname must still select the same undrained route with the same ready endpoint pair, both before and after the UDP dial. Otherwise the pending join is dropped. Every later datagram from the address goes to that backend, and every datagram from there back to the client. Anything else (unknown fragments, non-STUN first datagrams, datagrams over 1500 bytes) is dropped, so the relay only sends to backends an answer named in the last 30 seconds. The client's STUN source IP need not match its signaling IP (carrier NAT can differ between TCP and UDP).
    - A session ends after 60 seconds without a datagram either way (ICE consent checks run every few seconds), or when its backend socket fails.
    - **Limits:** `--bedrock-max-sessions-per-ip` (8) per client IP (that of the join), and `--bedrock-max-sessions` per replica, joins waiting for their first datagram included.
    - **Counting:** a session that lasts 60 seconds becomes a counted connection, like a Java login after its Encryption Response, for activity reports and idle sleep; it stops counting when it ends.
@@ -87,7 +82,7 @@ Bedrock clients from 26.60 join over NetherNet: an HTTP request for the server's
 
 ## Status and the Programmed acknowledgement
 
-Route parent entries carry `Accepted`, `ResolvedRefs`, `PartiallyInvalid` (only while hostnames are lost) and `Programmed`, all with `observedGeneration`, plus `conflictedHostnames`.
+Route parent entries carry `Accepted`, `ResolvedRefs`, `PartiallyInvalid` (only while hostnames are lost), `Programmed` and, for each protocol where a hostname reaches the route, `JavaBackendAvailable`, `BedrockBackendAvailable` or `VoiceBackendAvailable`. All have `observedGeneration`. `conflictedHostnames` lists the lost hostnames. The [backend conditions](../status.md#backend-availability) come from the writer's local snapshot and acknowledge nothing.
 - The writer only touches entries with its controller name for Gateways it manages: every Gateway, or only the `--gateway` one. Entries of other controllers and other deployments are kept.
 - Writes are JSON merge patches that carry `metadata.resourceVersion`, so concurrent writers conflict and retry instead of overwriting each other.
 - Gateways get `Accepted`, `Programmed`, and per listener `supportedKinds`, `attachedRoutes` (routes selected by `allowedRoutes` and `parentRefs`, conflicted routes included) and the conditions `Accepted`, `Programmed`, `ResolvedRefs` and `Conflicted`.
@@ -102,9 +97,9 @@ Route parent entries carry `Accepted`, `ResolvedRefs`, `PartiallyInvalid` (only 
 
 **The comparison.** For a route at generation N, the writer records the resourceVersion at which its own informer first delivered generation N (`r_N`), and when.
 - `r_N` is the change that produced N, or a later one when the writer started after it, which only makes the check stricter.
-- The writer writes `Programmed` at N (True when served on that parent, as under Routing, else False with reason `NotProgrammed`) only when its own snapshot holds generation N and every live replica Lease of the scope has a watermark ≥ `r_N`.
-- Each renewal includes the sorted, comma-separated ports with successful bind results in `gateway.qumine.io/open-listener-ports`. Empty means none. Missing means a legacy peer provides no evidence. The writer intersects reports from live peers with its local sockets and requeues routes whose ports change, including after a peer expires. This only affects the condition value after acknowledgement.
+- The writer writes `Programmed` at N (True when at least one of the parent's ports is open on the writer and on every live peer that reports ports, else False with reason `NotProgrammed`) only when its own snapshot holds generation N and every live replica Lease of the scope has a watermark ≥ `r_N`.
 - That Lease list comes from an API read that started after the observation. Until then, an earlier `Programmed` condition is left as it was. `Accepted` does not wait.
+- Each renewal includes the sorted, comma-separated ports with successful bind results in `gateway.qumine.io/open-listener-ports`. Empty means none. Missing means a legacy peer provides no evidence. The writer intersects reports from live peers with its local sockets and requeues routes whose ports change, including after a peer expires. This only affects the condition value after acknowledgement.
 
 **Liveness without cross-clock comparison.**
 - The writer treats a Lease as live while it saw the Lease change (by its own clock) within `leaseDurationSeconds` + 1 s. Lease time fields are never compared across clocks, so after a failover the new writer waits up to one lease duration for replicas that died just before.
@@ -130,35 +125,12 @@ Once a second, each replica checks the cached Leases in its namespace and Gatewa
 
 - Allow for failure detection, Lease renewal, cache propagation and the next reporting tick. The fallback depends on a renewing owner, a working Lease watch and a reporting peer in the same scope. It cannot cover a complete API partition or a stopped replica during shutdown.
 - Each observed Lease version counts for at most one configured lease duration by the reader's clock. Removal or replacement of the hint takes effect on the next cache sample. A stale watch cannot keep a world active indefinitely.
-- The list is limited to 32 KiB. If it overflows or the Lease annotation budget is tight, the replica publishes `*`. Peers then withhold idle reports across the scope while continuing to report known activity. This can delay sleep for other worlds. If even the marker cannot fit, the serving Lease takes priority and the fallback is unavailable.
+- The list is limited to 32 KiB. If it overflows, the replica publishes `*`. Peers then withhold idle reports across the scope while continuing to report known activity. This can delay sleep for other worlds.
 
 Readiness does not show counter failures. Alert on the metric, for example when `sum by (kind) (increase(qumine_gateway_status_write_failures_total[10m])) > 0` holds for 15 minutes; `kind="status"` counts the elected replica's failed route, Gateway and GatewayClass status writes, and `kind="watch"` its failures to start watching for them.
 
 See [Gateway logs and metrics](../monitoring.md) for per-Pod Prometheus and VictoriaMetrics discovery, metric definitions, queries and log levels.
 
-## Develop
-
-```sh
-# from the repository root
-make gateway-build  # bin/gateway
-make manifests      # CRDs and RBAC from markers (controller-gen is a Go tool of the module)
-make test           # unit and envtest suites with -race (kube-apiserver 1.36)
-make test-compat ENVTEST_K8S_VERSION=1.35.x
-make test-compat ENVTEST_K8S_VERSION=1.37.x
-make gateway-image  # bin/linux/<arch>/gateway for the Docker daemon, then qumine/gateway:dev from it
-```
+## Image build
 
 The image build uses the host Go cache. Make and GoReleaser cross-compile static binaries before Docker runs. The [Dockerfile](../../Dockerfile) pins the multi-platform digest of [Chainguard Static](https://images.chainguard.dev/directory/image/static/overview), which supplies the CA bundle. A version change relinks the binary and leaves the base layer reusable. The working directory is `/`.
-
-The Bedrock tests use an `httptest` backend. One test sends signaling and media over loopback TCP and UDP and checks that an active session survives listener removal and reattachment. The protocol, relay, replica, status and activity tests use in-memory connections and a fake clock (`testing/synctest`) to check timeouts, keep-alives, lease expiry and wake requests.
-
-The envtest suite runs the gateway against an isolated Kubernetes API server, real sockets and a fake backend. It installs the CRDs from `charts/gateway/crds` and the GatewayClass and Gateway CRDs from Gateway API. The CRD schema, default and validation tests in `crd_test.go` share that server. Kubernetes 1.35 is the minimum supported version.
-
-The suite checks that
-
-- GatewayClass, Gateway, listener and route conditions reflect the applied configuration.
-- A drain takes effect locally while `Programmed` waits for a lagging replica to catch up.
-- A held join requests a wake, then transfers the player back to the server once the drain ends.
-- Removing a listener keeps existing sessions open.
-- Two deployments sharing a route preserve each other's status. A counted session ending during shutdown advances `activeSequence`.
-- The API server accepts the manifests in `config/`.

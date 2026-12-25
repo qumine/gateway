@@ -45,7 +45,6 @@ var (
 	ctx      context.Context
 	k8s      client.Client
 	cfg      *rest.Config
-	gwPort   int32
 	gwAddr   string
 	probe    string
 	testLog  = slog.New(slog.DiscardHandler)
@@ -114,7 +113,7 @@ func run(m *testing.M) int {
 	}); err != nil {
 		panic(err)
 	}
-	gwPort = freePort()
+	gwPort := freePort()
 	gwAddr = net.JoinHostPort("127.0.0.1", strconv.Itoa(int(gwPort)))
 	if err := k8s.Create(ctx, gatewayObject(gwName, javaListener(listener, gwPort))); err != nil {
 		panic(err)
@@ -328,18 +327,13 @@ func getRoute(t *testing.T, r *gatewayv1alpha1.MinecraftRoute) *gatewayv1alpha1.
 func ourParent(r *gatewayv1alpha1.MinecraftRoute, gateway string, section string) *gatewayv1alpha1.RouteParentStatus {
 	for i := range r.Status.Parents {
 		p := &r.Status.Parents[i]
-		s := ""
-		if p.ParentRef.SectionName != nil {
-			s = string(*p.ParentRef.SectionName)
-		}
-		if string(p.ControllerName) == gatewayv1alpha1.ControllerName && string(p.ParentRef.Name) == gateway && s == section {
+		if string(p.ControllerName) == gatewayv1alpha1.ControllerName && string(p.ParentRef.Name) == gateway && sectionOf(p.ParentRef) == section {
 			return p
 		}
 	}
 	return nil
 }
 
-// ping and join run an mctest exchange on a new connection.
 func ping(addr, host string) (mctest.StatusResult, error) {
 	c, err := mctest.Dial(addr)
 	if err != nil {

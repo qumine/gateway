@@ -41,7 +41,7 @@ func (q query) readReplicas(ctx context.Context, reader client.Reader, rv string
 		l := &list.Items[i]
 		item := leaseEvidence{Lease: l.Name, Watermark: "unknown", Port: "unknown"}
 		wm, err := strconv.ParseUint(l.Annotations[replica.AnnotationWatermark], 10, 64)
-		if versionErr == nil && version > 0 && err == nil {
+		if versionErr == nil && err == nil {
 			item.Watermark = "coversCurrentVersion"
 			if wm < version {
 				item.Watermark = "belowCurrentVersion"

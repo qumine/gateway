@@ -15,13 +15,13 @@ import (
 
 	coordinationv1 "k8s.io/api/coordination/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/validation"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	gatewayv1alpha1 "github.com/qumine/gateway/api/gateway/v1alpha1"
 
+	"github.com/qumine/gateway/dataplane"
 	"github.com/qumine/gateway/routing"
 )
 
@@ -85,9 +85,7 @@ type Options struct {
 	Scope         Scope
 	LeaseDuration time.Duration
 	RenewInterval time.Duration
-	Dataplane     Dataplane
-	// Binds returns the latest listener results for route status.
-	Binds func() map[int32]error
+	Dataplane     *dataplane.Dataplane
 	// UnreportedActivity supplies a bounded hint for peer counter writers.
 	UnreportedActivity func() string
 	// Builds is the watcher; the barrier waits for its next snapshot.
@@ -95,15 +93,6 @@ type Options struct {
 		WaitForBuild(ctx context.Context) error
 	}
 	Log *slog.Logger
-}
-
-// Dataplane is the data plane whose snapshot the Lease publishes and whose
-// serving it gates.
-type Dataplane interface {
-	Snapshot() *routing.Snapshot
-	// SetServing serves until the given deadline; zero stops serving. The
-	// data plane stops at the deadline on its own.
-	SetServing(until time.Time)
 }
 
 // state is the Lease state Run owns.
@@ -290,28 +279,10 @@ func (r *Replica) desiredLease(cur *coordinationv1.Lease, watermark uint64, now 
 	lease.Annotations[AnnotationScope] = r.opts.Scope.Name
 	lease.Annotations[AnnotationWatermark] = strconv.FormatUint(watermark, 10)
 	delete(lease.Annotations, AnnotationActivity)
-	delete(lease.Annotations, AnnotationOpenPorts)
-	if r.opts.Binds != nil {
-		lease.Annotations[AnnotationOpenPorts] = openPorts(r.opts.Binds())
-		// A very large listener set must never prevent renewal. An empty
-		// report confirms no sockets, unlike an absent legacy annotation.
-		if validation.ValidateAnnotationsSize(lease.Annotations) != nil {
-			lease.Annotations[AnnotationOpenPorts] = ""
-			if validation.ValidateAnnotationsSize(lease.Annotations) != nil {
-				delete(lease.Annotations, AnnotationOpenPorts)
-			}
-		}
-	}
+	lease.Annotations[AnnotationOpenPorts] = openPorts(r.opts.Dataplane.Binds())
 	if r.opts.UnreportedActivity != nil {
 		if hint := r.opts.UnreportedActivity(); hint != "" {
 			lease.Annotations[AnnotationActivity] = hint
-			// Never let the optional hint make a serving Lease too large.
-			if validation.ValidateAnnotationsSize(lease.Annotations) != nil {
-				lease.Annotations[AnnotationActivity] = "*"
-				if validation.ValidateAnnotationsSize(lease.Annotations) != nil {
-					delete(lease.Annotations, AnnotationActivity)
-				}
-			}
 		}
 	}
 	if r.opts.PodUID != "" && len(lease.OwnerReferences) == 0 {

@@ -27,8 +27,8 @@ const (
 // Anything else is refused with ErrNotBindingRequest: other STUN messages,
 // a wrong magic cookie or length, truncated or unpadded attributes, a
 // USERNAME after MESSAGE-INTEGRITY (which it doesn't cover), and halves that
-// are not valid ICE username fragments. DTLS and SCTP never parse: their
-// first byte is at least 20, a STUN message's is 0 (RFC 7983).
+// are not valid ICE username fragments. DTLS, which carries SCTP, never
+// parses: its first byte is 20 to 63 (RFC 7983), a Binding Request's is 0.
 //
 // The integrity is not checked: the relay has no ICE password, and the
 // backend checks it.

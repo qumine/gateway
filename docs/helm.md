@@ -6,7 +6,7 @@ Route Minecraft connections to existing Kubernetes Services. The operator and th
 
 Use Kubernetes 1.35+, Helm 3.8+ and kubectl. The default Service can create a public, billable LoadBalancer. The chart sets `gateway.allowedNamespaces.from=All` on every listener. Gateway API defaults to `Same` when that policy is omitted. Use `ClusterIP` for internal access and a namespace selector on shared clusters.
 
-Follow the [quickstart](quickstart.md) to check the upstream GatewayClass and Gateway CRDs and install an internal Service. Helm installs the MinecraftRoute CRD, creates the GatewayClass and the Gateway named `minecraft`, and deploys the gateway Pods and Service. For a separate image pull, see [the latest stable release](#choosing-a-release).
+Follow the [quickstart](quickstart.md) to check the upstream GatewayClass and Gateway CRDs and install an internal Service. Helm installs the MinecraftRoute CRD, creates the GatewayClass and the Gateway named `minecraft`, and deploys the gateway Pods and Service.
 
 To [explain a hostname](reference.md#explain-a-hostname), pass the release namespace and Gateway name to the [diagnostics CLI](releases.md#install-the-diagnostics-cli), for example `qumine-gateway explain localhost --gateway qumine-system/minecraft --bedrock-enabled=false` for the Java quickstart. Add `--replicas --lease-namespace qumine-system` for optional Lease evidence, substituting the Helm release namespace.
 
@@ -40,10 +40,6 @@ Create each `MinecraftRoute` in the namespace of its backend Service. Follow the
 
 For operator-managed servers, use the class's gateway exposure instead of writing this route yourself. The gateway watches Services and EndpointSlices directly. If the operator goes offline, existing routes still work with ready backends. Waking a sleeping backend waits for the operator to resume.
 
-## Java client versions
-
-The chart needs no per-version settings. A ready backend receives the original Java handshake. Starting with [Java 26.4](https://www.minecraft.net/en-us/article/minecraft-java-edition-26-4), match the primary hostname before `?` in `spec.hostnames`. For an SRV redirect, this is the resolved target. The `_o` origin and `_id` properties do not select a route.
-
 ## Incoming PROXY v2
 
 If a TCP load balancer sends PROXY v2, list its **immediate peer addresses as seen by the Pod**. Replace these example networks with the narrowest ranges dedicated to those proxies.
@@ -68,10 +64,6 @@ extraArgs:
 ```
 
 The optional `--max-held-connections-per-ip` counts the PROXY source IP when enabled and otherwise the TCP peer across routes. Leave it at zero if a proxy or load balancer hides player addresses. Allow room for multiple players sharing an address when enabling it. Both narrower hold limits default to zero (disabled).
-
-For manually managed MinecraftRoutes, upgrade the CRD before configuring [unavailable messages, Java icons and capacity, and Bedrock version hints](routes.md#unavailable-response). These settings require no Server image changes. For routes managed by QuMine Operator, configure sleeping, starting and stopped messages through the Operator’s class settings.
-
-To [hold players during startup](hold.md#who-is-held) on a manually managed route, set `spec.unavailable.holdTimeout` and enable `accepts-transfers=true` on the backend. Set `spec.unavailable.wakeOnJoin=true` if a controller should start the server. An unrecognized protocol can request a wake and receive the reconnect message.
 
 ## Monitoring
 
@@ -136,10 +128,9 @@ For the [latest stable release](https://github.com/qumine/gateway/releases/lates
 
 ```sh
 helm show chart oci://ghcr.io/qumine/charts/qumine-gateway
-docker pull ghcr.io/qumine/gateway:latest
 ```
 
-These commands inspect the chart and pull the image independently. Helm installs the versioned image matching the chart's `appVersion` by default. For repeatable deployments, keep that pairing and pin the reviewed chart version during [upgrades](upgrades.md).
+Helm installs the versioned image matching the chart's `appVersion` by default. For repeatable deployments, keep that pairing and pin the reviewed chart version during [upgrades](upgrades.md).
 
 To follow the newest stable image at container startup, add `--set image.tag=latest --set image.pullPolicy=Always` to the Helm command. A registry change does not restart running Pods. Check chart and CRD compatibility before restarting with a moving tag.
 

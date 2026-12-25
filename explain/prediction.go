@@ -100,9 +100,6 @@ func (d prediction) writeText(out io.Writer) {
 			if ref.SectionName != nil {
 				fmt.Fprintf(out, " section=%s", *ref.SectionName)
 			}
-			if ref.Port != nil {
-				fmt.Fprintf(out, " port=%d", *ref.Port)
-			}
 			if p.Acknowledged == nil {
 				fmt.Fprintln(out, " Programmed missing, acknowledgement unknown")
 			} else {

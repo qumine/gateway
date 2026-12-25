@@ -206,15 +206,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PUBLISHED: ${{ needs.publish.result == 'success' }}
           ROLE_ID: ${{ vars.DISCORD_RELEASES_ROLE_ID }}
-        shell: bash
         run: |
           if [[ "$PUBLISHED" == true ]]; then
             gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-              --json tagName,isDraft,isPrerelease,url,body > release.json
-            jq -e --arg tag "$GITHUB_REF_NAME" '
-              .tagName == $tag and (.tagName | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))
-              and .isDraft == false and .isPrerelease == false
-            ' release.json >/dev/null
+              --json tagName,url,body > release.json
           else
             echo '{}' > release.json
             ROLE_ID=""

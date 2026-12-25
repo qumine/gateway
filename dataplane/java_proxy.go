@@ -27,10 +27,10 @@ const halfCloseTimeout = 30 * time.Second
 func (j *pendingJava) proxy(hard context.Context, log *slog.Logger, client net.Conn, br *bufio.Reader, backend net.Conn, head []byte,
 	login bool, b *routing.Binding) {
 	defer backend.Close()
-	abort := sync.OnceFunc(func() {
+	abort := func() {
 		_ = client.Close()
 		_ = backend.Close()
-	})
+	}
 	// When hard ends, both directions end whether or not the peers still
 	// read, from the replay of the handshake on.
 	stop := context.AfterFunc(hard, abort)
@@ -43,9 +43,7 @@ func (j *pendingJava) proxy(hard context.Context, log *slog.Logger, client net.C
 	}
 	_ = backend.SetWriteDeadline(time.Now().Add(j.opts.DialTimeout))
 	if _, err := backend.Write(first); err != nil {
-		if log.Enabled(hard, slog.LevelDebug) {
-			log.DebugContext(hard, "backend handshake write failed", "route", b.Route.String())
-		}
+		log.DebugContext(hard, "backend handshake write failed", "route", b.Route.String())
 		return
 	}
 	_ = backend.SetWriteDeadline(time.Time{})
@@ -76,7 +74,6 @@ func (j *pendingJava) proxy(hard context.Context, log *slog.Logger, client net.C
 	}
 	endDirection(backend, client, err, abort)
 	wg.Wait()
-	abort()
 }
 
 // endDirection ends the direction from src to dst. After a clean end of

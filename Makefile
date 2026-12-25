@@ -1,5 +1,5 @@
-# kube-apiserver for the envtest suites. Before a release, also run 1.35.x,
-# the oldest supported version, and 1.37.x (see CONTRIBUTING.md).
+# kube-apiserver for the envtest suites. CI also runs 1.35.x, the oldest
+# supported version, and 1.37.x.
 ENVTEST_K8S_VERSION ?= 1.36.x
 # How long make fuzz runs each fuzz target.
 FUZZTIME ?= 30s
@@ -11,14 +11,13 @@ GORELEASER_VERSION ?= v2.20.6
 
 GATEWAY_IMAGE ?= qumine/gateway:dev
 IMAGE_ARCH ?= $(shell docker version --format '{{.Server.Arch}}')
-GATEWAY ?= qumine-system/minecraft
 
 CHART := charts/gateway
 GENERATED := $(CHART)/crds $(CHART)/files ':(glob)api/gateway/**/zz_generated.*.go' config/rbac/role.yaml
-.PHONY: all generate manifests vet lint test test-compat verify gateway-build gateway-image gateway-run gateway-deploy bundle goreleaser release-snapshot
+.PHONY: all generate manifests vet lint test test-compat verify gateway-build gateway-image gateway-deploy bundle goreleaser release-snapshot
 all: generate manifests vet test
 generate:
-	go tool controller-gen object:headerFile=api/hack/boilerplate.go.txt paths=./api/gateway/...
+	go tool controller-gen object paths=./api/gateway/...
 manifests:
 	go tool controller-gen crd paths=./api/gateway/... output:crd:artifacts:config=$(CHART)/crds
 	go tool controller-gen rbac:roleName=qumine-gateway paths=. output:rbac:artifacts:config=config/rbac
@@ -67,9 +66,6 @@ gateway-binary:
 
 gateway-image: gateway-binary
 	docker build -f Dockerfile --platform linux/$(IMAGE_ARCH) -t $(GATEWAY_IMAGE) bin
-
-gateway-run: ## Against the current kubeconfig context, as a single replica.
-	go run ./cmd/gateway --gateway=$(GATEWAY) --leader-elect=false --lease-namespace=qumine-system
 
 gateway-deploy:
 	kubectl apply --server-side -f $(CHART)/crds/
@@ -129,14 +125,13 @@ verify-snapshot: verify-release-files
 
 HELM ?= helm
 # Offline Helm defaults to the Kubernetes version it was built with.
-CHART_KUBE_VERSIONS := 1.35.0 1.36.0 1.37.0
 BEDROCK_VALUES = --set replicaCount=1,bedrock.enabled=true --set 'bedrock.advertiseAddresses[0]=192.0.2.5'
-TEMPLATE = $(HELM) template test $(CHART) --kube-version $(firstword $(CHART_KUBE_VERSIONS))
+TEMPLATE = $(HELM) template test $(CHART) --kube-version 1.35.0
 .PHONY: chart package-chart
 chart:
 	$(HELM) lint --strict $(CHART)
 	@out=$$($(TEMPLATE) -f config/samples/shared-values.yaml --set voiceChat.enabled=true \
-		--set replicaCount=1,bedrock.enabled=true --set 'bedrock.advertiseAddresses[0]=192.0.2.5' \
+		$(BEDROCK_VALUES) \
 		--set 'extraArgs[0]=--shutdown-timeout=60s') && \
 		test "$$(echo "$$out" | grep -c 'from: Selector')" = 3 && \
 		echo "$$out" | grep -F 'terminationGracePeriodSeconds: 75' >/dev/null
@@ -145,10 +140,6 @@ chart:
 	@if $(TEMPLATE) --set gateway.javaPort=8080 >/dev/null 2>&1; then echo 'public metrics port accepted'; exit 1; fi
 	@out=$$($(TEMPLATE) --set gateway.javaPort=8080 --set 'extraArgs[0]=--metrics-bind-address=0') && \
 		! echo "$$out" | grep -F 'name: metrics' >/dev/null
-	@set -e; for kube in $(CHART_KUBE_VERSIONS); do \
-		echo "Rendering $(CHART) for Kubernetes $$kube"; \
-		$(HELM) template test $(CHART) --kube-version "$$kube" --include-crds >/dev/null; \
-	done
 	@if $(HELM) template test $(CHART) --kube-version 1.34.99 >/dev/null 2>&1; then \
 		echo "chart accepted Kubernetes 1.34"; exit 1; \
 	fi

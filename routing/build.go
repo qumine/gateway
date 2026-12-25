@@ -58,13 +58,13 @@ func Build(opts Options, in Input) *Snapshot {
 func build(opts Options, in Input, validIcon func(string) bool) *Snapshot {
 	s := &Snapshot{
 		Ports:    map[int32]*Port{},
-		Classes:  map[string]*ClassResult{},
+		Classes:  map[string]bool{},
 		Gateways: map[types.NamespacedName]*GatewayResult{},
 	}
 	for i := range in.Classes {
 		c := &in.Classes[i]
 		if c.Spec.ControllerName == opts.ControllerName {
-			s.Classes[c.Name] = &ClassResult{Generation: c.Generation}
+			s.Classes[c.Name] = true
 		}
 	}
 
@@ -72,7 +72,7 @@ func build(opts Options, in Input, validIcon func(string) bool) *Snapshot {
 	for i := range in.Gateways {
 		g := &in.Gateways[i]
 		key := client.ObjectKeyFromObject(g)
-		if s.Classes[string(g.Spec.GatewayClassName)] == nil || !opts.Manages(key) {
+		if !s.Classes[string(g.Spec.GatewayClassName)] || !opts.Manages(key) {
 			continue
 		}
 		gateways = append(gateways, g)

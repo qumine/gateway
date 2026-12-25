@@ -18,14 +18,9 @@ import (
 	"github.com/qumine/gateway/routing"
 )
 
-// Bedrock signaling limits.
 const (
-	// maxSignalingHeader bounds a request's and a backend response's
-	// header.
-	maxSignalingHeader = 8 << 10
-	// maxSignalingBody bounds a request's and a backend response's body.
-	maxSignalingBody = nethernet.MaxSDPBytes
-	// signalingHeaderTimeout bounds reading a request's header.
+	maxSignalingHeader     = 8 << 10
+	maxSignalingBody       = nethernet.MaxSDPBytes
 	signalingHeaderTimeout = 5 * time.Second
 	signalingIdleTimeout   = 30 * time.Second
 	// maxCachedStatuses bounds the backend versions remembered for the
@@ -70,8 +65,8 @@ type BedrockOptions struct {
 	// CountDelay is how long a relay session must last to become a counted
 	// connection (the minute of a Java login, by default).
 	CountDelay time.Duration
-	// Dial replaces dialing TCP to a backend's signaling port with
-	// DialTimeout, DialUDP connecting a UDP socket to its media port.
+	// Dial replaces the TCP dialer for signaling, still bounded by
+	// DialTimeout. DialUDP replaces connecting to the media port.
 	Dial    func(ctx context.Context, address string) (net.Conn, error)
 	DialUDP func(ctx context.Context, address string) (net.Conn, error)
 	// Hooks is required.

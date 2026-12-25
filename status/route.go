@@ -109,7 +109,7 @@ func (w *Writer) parentEntry(r *gatewayv1alpha1.MinecraftRoute, res *routing.Rou
 	had []metav1.Condition, ack bool, binds map[int32]error) gatewayv1alpha1.RouteParentStatus {
 	var conds []metav1.Condition
 	for _, c := range had {
-		if slices.Contains(routeConditionOrder, c.Type) {
+		if slices.Contains(routeConditionTypes, c.Type) {
 			conds = append(conds, c)
 		}
 	}
@@ -149,7 +149,6 @@ func (w *Writer) parentEntry(r *gatewayv1alpha1.MinecraftRoute, res *routing.Rou
 	}
 	// Without an acknowledgement, a Programmed condition of an earlier
 	// generation stays as it is.
-	sortConditions(conds, routeConditionOrder)
 	return gatewayv1alpha1.RouteParentStatus{
 		ParentRef: pr.Ref, ControllerName: w.Options.ControllerName, Conditions: conds,
 		ConflictedHostnames: slices.Clone(pr.Conflicted),
@@ -162,7 +161,7 @@ var backendConditionTypes = []string{
 	gatewayv1alpha1.RouteConditionVoiceBackendAvailable,
 }
 
-var routeConditionOrder = append([]string{
+var routeConditionTypes = append([]string{
 	string(gwapiv1.RouteConditionAccepted), string(gwapiv1.RouteConditionResolvedRefs),
 	string(gwapiv1.RouteConditionPartiallyInvalid), gatewayv1alpha1.RouteConditionProgrammed,
 }, backendConditionTypes...)

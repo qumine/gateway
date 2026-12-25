@@ -25,8 +25,6 @@ spec:
     port: 25565
     targetPort: minecraft
     protocol: TCP
-  # The bedrock listener: signaling over TCP, NetherNet (WebRTC) media over
-  # UDP, on the same number.
   - name: bedrock
     port: 19132
     targetPort: bedrock

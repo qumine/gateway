@@ -16,7 +16,7 @@ A route asks for holds with `spec.unavailable.holdTimeout`. The operator sets it
 5. **Giving up.** After `holdTimeout`, or when the route stops asking for holds (the server was stopped), disappears or is recreated, the client gets a configuration Disconnect with the route's current [unavailable disconnect message](../routes.md#unavailable-response) (the last one it had, if it disappeared), even if its backend is ready by then.
 6. **Shutdown.** A replica that shuts down, or stops serving because its Lease lapsed, transfers its held clients at once, and so a join whose backend dial was still running. They reconnect through the load balancer to another replica, which holds them again.
 
-A join to a sleeping server also counts as a wake request (`wakeOnJoin`), exactly as before. The hold does not change how sleep and activity are measured: a held client is never a counted connection.
+A held client is never a counted connection, so a hold does not affect activity reports.
 
 ## Who is held
 
@@ -30,11 +30,11 @@ A join to a sleeping server also counts as a wake request (`wakeOnJoin`), exactl
 | 26.3 | 777 | Session UUID | `0x0C` |
 | 26.4–26.4.1 | 778–779 | Session UUID and connection options byte | `0x0C` with properties |
 
-[Transfers arrived in 1.20.5](https://www.minecraft.net/en-us/article/minecraft-java-edition-1-20-5). Older clients, unknown protocols and joins beyond `--max-held-connections` (1000 by default) get the reconnect message. A Java status ping never requests a wake.
+[Transfers arrived in 1.20.5](https://www.minecraft.net/en-us/article/minecraft-java-edition-1-20-5). Older clients, unknown protocols and joins beyond the [hold limits](../flags.md#connections-and-shutdown) (1,000 per replica by default) get the reconnect message. A Java status ping never requests a wake.
 
 ### Java 26.4 addresses
 
-[Mojang's 26.4 protocol changes](https://www.minecraft.net/en-us/article/minecraft-java-edition-26-4) let the handshake carry addresses such as `play.example.com?_id=room%2B1&event`. Gateway matches and logs only `play.example.com`. With an SRV redirect, this is the resolved target. The origin property `_o` cannot redirect a player to another route.
+[Mojang's 26.4 protocol changes](https://www.minecraft.net/en-us/article/minecraft-java-edition-26-4) let the handshake carry addresses such as `play.example.com?_id=room%2B1&event`. Gateway matches only `play.example.com`. With an SRV redirect, this is the resolved target. The origin property `_o` cannot redirect a player to another route.
 
 For a ready backend the entire original handshake passes through. For a hold, Gateway sends zero connection options, leaving encryption and compression off until the client reconnects to the server. It sends the decoded properties in the Transfer, including a zero count for a plain address. In the example, `_id` has value `room+1` and `event` has an empty value. The last occurrence of a repeated key wins. A malformed property escape falls back to the reconnect message before login completes.
 
@@ -44,7 +44,7 @@ The [packet tests](../../minecraft/hold_test.go) check framed Login Success and 
 
 The `Test Minecraft` job in [Dev Release](../../.github/workflows/dev-release.yml) checks Mojang's latest stable release with the runner's Java 25 on pushes to `main` and weekly. Run Dev Release manually with `all_releases` for the full history. Pull requests use local fixtures.
 
-From the repository root, run either command with Go, curl, Python 3.9+ and Docker. To use an installed Java 25 instead of Docker, set `QUMINE_REPORT_JAVA` to the absolute path of its `java` executable.
+From the repository root, run either command with Go, curl, Python 3.9+ and Docker. Omit `--latest` to compare every available report. To use an installed Java 25 instead of Docker, set `QUMINE_REPORT_JAVA` to the absolute path of its `java` executable.
 
 ```sh
 hack/hold-packets.sh --latest
@@ -55,31 +55,10 @@ The script compares packet IDs with the compiled gateway and checks the field na
 
 ## Tested
 
-- **Unit tests** (`minecraft`, `dataplane`, on a fake clock):
-  - the encodings, as golden bytes: modified UTF-8 in NBT, each Login Success layout, Transfer and keep-alives;
-  - a hold that transfers once the backend is ready, with keep-alives every 10 seconds, and a slow test dial that neither stops them nor outlasts the hold;
-  - the hold timeout; an endpoint that refuses connections; a test dial that reaches an endpoint a rollout replaced meanwhile; a route that stops holding (also as it becomes available), disappears (with the last message the hold saw, also just before the timeout) or is recreated; a client that leaves; malformed logins;
-  - old clients, the hold limit, and the transfer on shutdown and when the replica stops serving, also during the backend dial.
-- **envtest** exercises a drained `MinecraftRoute` with a Java 26.4.1 login (protocol 779). The client requests a wake, receives its decoded properties when transferred and rejoins through the gateway. The fake backend sees the original bytes of that second handshake.
+- **Real client.** A vanilla 26.3 client with an offline account waited on a sleeping Folia server. It answered the keep-alive at 10 seconds, followed the Transfer and reached Folia's Encryption Request. The login then failed, as it must with an offline account, so authenticated play is untested. On a route that never became ready (`holdTimeout: 20s`), the client showed the route's message with § colors and the line break intact.
 - **26.4 and 26.4.1 client codecs** decoded a sleeping status, Login Success, a keep-alive and a Transfer over loopback. A client using those codecs sent the transfer handshake to a fake backend. This check used no player account or running game server.
-- **OrbStack, protocol level** (a scripted 26.3 client against the sleeping Folia 26.3 server through the gateway):
-  - Login Success from the gateway at once, then a keep-alive at 10 seconds.
-  - The server woke, and the Transfer arrived at 12 seconds, when Folia was ready.
-  - The reconnect with intent transfer got Folia's own Encryption Request, so the server accepted the transfer and began authentication.
-- **OrbStack, real client.** The vanilla 26.3 client ran headless (Xvfb and Mesa, quick-play join, packet trace in its debug log) against the cluster, with an offline account:
-  - *Sleeping Folia:*
-    1. The client decoded the gateway's Login Success, acknowledged it and sent its brand and client information.
-    2. It sat on "Joining world..." and answered the keep-alive at 10 seconds.
-    3. At 11.5 seconds, when Folia was ready, it took the Transfer ("Transferring to new server...") and reconnected with intent transfer.
-    4. Folia sent its Encryption Request. The login then failed with "Invalid session", as it must with an offline account: the server authenticated the player itself.
-  - *A route that never becomes available* (`holdTimeout: 20s`): after 20 seconds the client showed the configuration Disconnect with the route's message, § colours and line break intact.
-  - The first run found a bug the unit tests could not: 26.2 added a session UUID to Login Success, and the client refused the gateway's shorter packet. Since then, the tests decode Login Success exactly as the client does, and `hack/hold-packets.sh` lists its fields per release.
-  - The client's code (26.3 is not obfuscated) confirms the rest of the design:
-    - it follows a Transfer without a prompt or setting, in configuration and in play (`ClientCommonPacketListenerImpl.handleTransfer`);
-    - its only timeout is the 30-second read timeout (`Connection`);
-    - it accepts an offline Login Success without a warning;
-    - it keeps its connect screen up while in configuration.
-
-| Waiting on a sleeping server | After the transfer (offline test account) | Hold timeout |
-|---|---|---|
-| ![Joining world...](../images/hold-waiting.jpg) | ![Connection failed while transferring: Invalid session](../images/hold-transferred.jpg) | ![Connection Lost with the route's message](../images/hold-timeout.jpg) |
+- **Client code.** The 26.3 client is not obfuscated. Its code confirms the rest of the design:
+  - it follows a Transfer without a prompt or setting, in configuration and in play (`ClientCommonPacketListenerImpl.handleTransfer`);
+  - its only timeout is the 30-second read timeout (`Connection`);
+  - it accepts an offline Login Success without a warning;
+  - it keeps its connect screen up while in configuration.

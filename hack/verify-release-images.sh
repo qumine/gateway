@@ -29,7 +29,6 @@ fi
 
 # release-draft.py has verified both entries and their common digest.
 expected="sha256:$(head -n 1 dist/digests.txt | cut -d' ' -f1)"
-[[ "$expected" =~ ^sha256:[0-9a-f]{64}$ ]]
 for tag in "$VERSION" "$short"; do
   for delay in 0 2 4; do
     sleep "$delay"

@@ -66,7 +66,7 @@ kubectl -n games get endpointslices -l kubernetes.io/service-name=survival-serve
 
 Each Gateway replica learns player registrations from ready bridges. A hostname selects which routes attach to a listener. Voice packets carry an ID instead of a hostname. Gateway drops unknown or conflicting IDs. A new registration can take a moment to arrive. Drain, loss of readiness or a changed client address can interrupt audio.
 
-## Internal protocol and limits
+## Compatibility
 
 Simple Voice Chat 2.6 uses player IDs. The **experimental 2.7 adapter** handles connection IDs for protocol 21 and checks compatibility with protocol 20. Plugin changes can disable registration. Verify the exact build with real clients before rollout. See [capacity limits](connections.md#voice) and the [Server reference](https://server.qumine.io/docs/reference/).
 

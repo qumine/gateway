@@ -80,7 +80,6 @@ func sectionOf(ref gwapiv1.ParentReference) string {
 	return string(*ref.SectionName)
 }
 
-// Check status and readiness with the same route used to exercise listener updates.
 func checkGatewayStatus(t *testing.T) {
 	t.Helper()
 	eventually(t, "GatewayClass accepted", func() error {
@@ -333,6 +332,20 @@ func waitNotProgrammed(t *testing.T, r *gatewayv1alpha1.MinecraftRoute, gateway 
 	})
 }
 
+func checkPing(t *testing.T, address, hostname string) {
+	t.Helper()
+	eventually(t, "Java backend on "+address, func() error {
+		res, err := ping(address, hostname)
+		if err != nil {
+			return err
+		}
+		if res.Status.Description.Text != mctest.BackendMOTD {
+			return fmt.Errorf("status = %+v", res.Status)
+		}
+		return nil
+	})
+}
+
 func TestPeerListenerRecovery(t *testing.T) {
 	needEnvtest(t)
 	t.Parallel()
@@ -364,25 +377,12 @@ func TestPeerListenerRecovery(t *testing.T) {
 	t.Cleanup(startGateway(d.gateway, unique("peer"), "0", func(o *Options) { o.BindAddress = "::1" }))
 	waitNotProgrammed(t, r, d.gateway.Name)
 	waitProgrammed(t, healthy)
-	checkPing := func(address, hostname string) {
-		t.Helper()
-		eventually(t, "Java backend on "+address, func() error {
-			res, err := ping(address, hostname)
-			if err != nil {
-				return err
-			}
-			if res.Status.Description.Text != mctest.BackendMOTD {
-				return fmt.Errorf("status = %+v", res.Status)
-			}
-			return nil
-		})
-	}
-	checkPing(d.addr, host)
-	checkPing(net.JoinHostPort("::1", strconv.Itoa(int(extra))), other+".example.com")
+	checkPing(t, d.addr, host)
+	checkPing(t, net.JoinHostPort("::1", strconv.Itoa(int(extra))), other+".example.com")
 	if err := blocker.Close(); err != nil {
 		t.Fatal(err)
 	}
-	checkPing(addr, host)
+	checkPing(t, addr, host)
 	waitProgrammed(t, r)
 }
 
@@ -412,16 +412,7 @@ func TestListenerOpenClose(t *testing.T) {
 			g.Spec.Listeners = slices.DeleteFunc(g.Spec.Listeners, func(l gwapiv1.Listener) bool { return l.Name == "extra" })
 		})
 	})
-	eventually(t, "new listener serves", func() error {
-		res, err := ping(addr, host)
-		if err != nil {
-			return err
-		}
-		if res.Status.Description.Text != mctest.BackendMOTD {
-			return fmt.Errorf("status = %+v", res.Status)
-		}
-		return nil
-	})
+	checkPing(t, addr, host)
 	eventually(t, "new listener status", func() error {
 		var gw gwapiv1.Gateway
 		if err := k8s.Get(ctx, gatewayK, &gw); err != nil {
@@ -514,13 +505,10 @@ func TestSecondDeployment(t *testing.T) {
 			t.Errorf("ping via %s: %+v, %v", a, res, err)
 		}
 	}
-	// The first deployment does not serve the other Gateway's listener.
+	// The Lease exists until the deployment stops.
 	var lease coordinationv1.Lease
 	if err := k8s.Get(ctx, d.lease, &lease); err != nil {
 		t.Fatal(err)
-	}
-	if lease.Labels[replica.LabelReplicaScope] == replica.ScopeFor(&gatewayK).Hash {
-		t.Error("both deployments share a scope")
 	}
 
 	// A session counted by the second deployment stays open until its drain

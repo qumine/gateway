@@ -38,7 +38,6 @@ func TestVarInt(t *testing.T) {
 	}
 }
 
-// handshake encodes a handshake payload the way clients do.
 func handshake(h Handshake) []byte {
 	p := AppendVarInt([]byte{packetHandshake}, h.ProtocolVersion)
 	p = AppendString(p, h.ServerAddress)
@@ -96,7 +95,6 @@ func TestServerHostname(t *testing.T) {
 	cases := map[string]string{
 		"Play.Example.COM.":       "play.example.com",
 		"play.example.com.:25565": "play.example.com",
-		"[2001:db8::1]:25565":     "2001:db8::1",
 		"2001:db8::1":             "2001:db8::1",
 	}
 	for in, want := range cases {
@@ -113,15 +111,15 @@ var legacyPing16, _ = hex.DecodeString("fe01fa" + "000b" + "004d0043007c00500069
 func TestLegacyPing(t *testing.T) {
 	full := legacyPing16
 	for i := 3; i < len(full); i++ {
-		if _, complete, err := ParseLegacyPing(full[:i]); err != nil || complete {
-			t.Fatalf("prefix of %d bytes: complete=%v err=%v", i, complete, err)
+		if _, complete := ParseLegacyPing(full[:i]); complete {
+			t.Fatalf("prefix of %d bytes is complete", i)
 		}
 	}
-	p, complete, err := ParseLegacyPing(full)
-	if err != nil || !complete {
-		t.Fatalf("1.6 ping: complete=%v err=%v", complete, err)
+	p, complete := ParseLegacyPing(full)
+	if !complete {
+		t.Fatal("1.6 ping is not complete")
 	}
-	if p.Format != Legacy16 || p.ProtocolVersion != 78 || p.Hostname != "A.io" {
+	if !p.HasHost || p.ProtocolVersion != 78 || p.Hostname != "A.io" {
 		t.Errorf("1.6 ping = %+v", p)
 	}
 	// A 1.6 server-list reply is a UTF-16 kick with a character count.
@@ -133,11 +131,8 @@ func TestLegacyPing(t *testing.T) {
 	// A wrong channel falls back to the 1.4 form.
 	bad := bytes.Clone(full)
 	bad[6] = 'X'
-	if p, complete, err := ParseLegacyPing(bad); err != nil || !complete || p.Format != Legacy14 {
-		t.Errorf("bad channel: %+v %v %v", p, complete, err)
-	}
-	if _, _, err := ParseLegacyPing([]byte{0x10}); err == nil {
-		t.Error("non-legacy byte accepted")
+	if p, complete := ParseLegacyPing(bad); !complete || p.HasHost {
+		t.Errorf("bad channel: %+v %v", p, complete)
 	}
 }
 
@@ -259,7 +254,7 @@ func FuzzParse(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, b []byte) {
 		StartsHandshake(b)
-		_, _, _ = ParseLegacyPing(b)
+		_, _ = ParseLegacyPing(b)
 		_, _ = ParseHandshake(b)
 		_, _ = ParseLoginStart(b)
 		ParseStatusRequest(b)

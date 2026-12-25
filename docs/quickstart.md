@@ -46,7 +46,7 @@ kubectl apply --server-side \
 
 </details>
 
-Install the latest stable chart and its matching image from [GitHub Container Registry](helm.md#registry-access). For a separate image pull, use [`ghcr.io/qumine/gateway:latest`](helm.md#choosing-a-release).
+Install the latest stable chart and its matching image from [GitHub Container Registry](helm.md#registry-access).
 
 ```sh
 helm install edge \

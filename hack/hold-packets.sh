@@ -23,7 +23,7 @@ from pathlib import Path
 
 work = Path(sys.argv[1])
 latest = sys.argv[2] == "true"
-image = os.environ.get("JAVA_IMAGE", "eclipse-temurin:25-jre")
+image = "eclipse-temurin:25-jre"
 
 def download(path, url, sha1=None):
     if sha1 and path.is_file() and hashlib.sha1(path.read_bytes()).hexdigest() == sha1:

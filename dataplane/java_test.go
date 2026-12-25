@@ -474,7 +474,9 @@ func TestMalformedAndSlowClients(t *testing.T) {
 }
 
 func TestLegacyPing(t *testing.T) {
-	before := resultCounts(t, "qumine_gateway_connections_total")
+	checkIncrease(t, connections[resultLegacy], 1)
+	checkIncrease(t, connections[resultClosed], 2)
+	checkIncrease(t, connections[resultProxied], 1)
 	synctest.Test(t, func(t *testing.T) {
 		r := &fakeRouter{b: map[string]*routing.Binding{"up.example.com": binding("up", true), "asleep.example.com": binding("asleep", false)}}
 		hooks := &fakeHooks{}
@@ -485,7 +487,7 @@ func TestLegacyPing(t *testing.T) {
 			b, _ := io.ReadAll(c)
 			return b
 		}
-		ping16 := minecraft.LegacyPing{Format: minecraft.Legacy16, ProtocolVersion: 78}
+		ping16 := minecraft.LegacyPing{HasHost: true, ProtocolVersion: 78}
 		if got := answer(mctest.LegacyPing16(78, "up.example.com", 25565)); !bytes.Equal(got, minecraft.LegacyKickPacket(ping16, mctest.BackendMOTD)) {
 			t.Errorf("proxied legacy ping answered with %x, want the backend's answer", got)
 		}
@@ -503,10 +505,6 @@ func TestLegacyPing(t *testing.T) {
 			t.Errorf("legacy status pings requested %d wakes", wakes)
 		}
 	})
-	after := resultCounts(t, "qumine_gateway_connections_total")
-	if after[resultLegacy]-before[resultLegacy] != 1 || after[resultClosed]-before[resultClosed] != 2 || after[resultProxied]-before[resultProxied] != 1 {
-		t.Fatalf("expected one local reply, two closes and one proxy: %v -> %v", before, after)
-	}
 }
 
 // TestStuckBackend checks that a backend that stops reading cannot keep a
@@ -656,7 +654,7 @@ func TestIncomingProxyV2(t *testing.T) {
 			t.Fatal(err)
 		}
 		reply, _ := io.ReadAll(c)
-		if !bytes.Equal(reply, minecraft.LegacyKickPacket(minecraft.LegacyPing{Format: minecraft.Legacy16, ProtocolVersion: 78}, mctest.BackendMOTD)) {
+		if !bytes.Equal(reply, minecraft.LegacyKickPacket(minecraft.LegacyPing{HasHost: true, ProtocolVersion: 78}, mctest.BackendMOTD)) {
 			t.Fatalf("legacy reply %x", reply)
 		}
 		got := backend.WaitReceived(t, 1, len(ping))

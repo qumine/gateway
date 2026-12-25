@@ -31,11 +31,11 @@ func TestVoiceClaimCollision(t *testing.T) {
 	v.replace(b, ids)
 	v.replace(c, ids)
 	v.replace(b, nil)
-	if v.owners[id].sole != nil || v.registrations != 2 {
+	if len(v.owners[id]) != 2 || v.registrations != 2 {
 		t.Fatal("two remaining claimants must still block forwarding")
 	}
 	v.replace(a, nil)
-	if v.owners[id].sole != c {
+	if !v.solelyOwns(c, id) {
 		t.Fatal("remaining registration lost after collision")
 	}
 	v.replace(c, nil)
