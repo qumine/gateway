@@ -269,19 +269,18 @@ func (g *Gateway) Run(ctx context.Context) error {
 	case <-ctx.Done():
 	case err = <-failed:
 	}
-	// The data plane starts to drain, and serving ends and the Lease is
-	// deleted at once. It must learn of the shutdown before serving ends, or
-	// it closes voice as for a lapsed Lease. The drain counts open
-	// connections as a replica that no longer serves their routes, and the
-	// counters write what it counted. The watcher outlives the drain so that
-	// voice follows route changes. The election Lease is released meanwhile.
+	// Serving ends and the Lease is deleted before the drain; the drain
+	// counts open connections as a replica that no longer serves their
+	// routes, and the counters write what it counted. Voice outlives serving
+	// and follows route changes until the drain ends, so the watcher stops
+	// last. The election Lease is released meanwhile.
 	election.cancel()
-	data.cancel()
+	g.dp.KeepVoice()
 	lease.stop()
 	g.drain()
-	data.wait()
-	control.stop()
+	data.stop()
 	counters.stop()
+	control.stop()
 	election.wait()
 	return err
 }

@@ -48,7 +48,7 @@ type Dataplane struct {
 	// servingUntil is when lookups stop routing, the replica's Lease
 	// deadline; nil while not serving.
 	servingUntil atomic.Pointer[time.Time]
-	// draining is set once Run stops: voice then outlives serving.
+	// draining is set for a shutdown: voice then outlives serving.
 	draining atomic.Bool
 	// binds is what Run published last (Binds).
 	binds atomic.Pointer[map[int32]error]
@@ -142,6 +142,10 @@ func (d *Dataplane) SetServing(until time.Time) {
 	signal(d.wake)
 }
 
+// KeepVoice announces a shutdown. Call it before serving ends for good: voice
+// then keeps its sockets until Run returns, where a lapse would close them.
+func (d *Dataplane) KeepVoice() { d.draining.Store(true) }
+
 func signal(c chan struct{}) {
 	select {
 	case c <- struct{}{}:
@@ -195,17 +199,13 @@ func (d *Dataplane) Run(ctx context.Context) error {
 		if serving != was {
 			d.opts.Log.Info("serving changed", "serving", serving)
 		}
-		// Checked after serving: a caller that cancels ctx before it ends
-		// serving never has the voice sockets closed by reconcile.
-		if ctx.Err() != nil {
-			d.drain(rs, abort)
-			return nil
-		}
 		if d.reconcile(rs, serving) || serving != was {
 			signal(d.changed)
 		}
 		select {
 		case <-ctx.Done():
+			d.drain(rs, abort)
+			return nil
 		case <-d.wake:
 		case <-retry.C:
 		case <-deadline.C:
@@ -236,11 +236,7 @@ func (d *Dataplane) drain(rs *run, abort context.CancelFunc) {
 		case <-ended:
 			open = false
 		case <-d.wake:
-			for _, sock := range rs.sockets {
-				if s := d.Snapshot(); sock.voice != nil && s != nil {
-					sock.voice.update(s)
-				}
-			}
+			updateVoice(rs, d.Snapshot())
 		}
 	}
 	grace.Stop()
@@ -266,8 +262,12 @@ func (d *Dataplane) reconcile(rs *run, serving bool) (changed bool) {
 			want[k] = p.Protocol
 		}
 	}
+	draining := !serving && d.draining.Load()
+	if draining {
+		updateVoice(rs, s)
+	}
 	for k, sock := range rs.sockets {
-		if want[k] != sock.protocol {
+		if want[k] != sock.protocol && (sock.voice == nil || !draining) {
 			d.closeSocket(rs, k, sock)
 			delete(rs.sockets, k)
 			changed = true
@@ -316,6 +316,15 @@ func (d *Dataplane) reconcile(rs *run, serving bool) (changed bool) {
 		changed = true
 	}
 	return changed
+}
+
+// updateVoice applies a snapshot to the voice sockets that outlive serving.
+func updateVoice(rs *run, s *routing.Snapshot) {
+	for _, sock := range rs.sockets {
+		if sock.voice != nil && s != nil {
+			sock.voice.update(s)
+		}
+	}
 }
 
 func (d *Dataplane) openSocket(rs *run, k int32, proto gwapiv1.ProtocolType) (*socket, error) {

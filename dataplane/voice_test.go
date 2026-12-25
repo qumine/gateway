@@ -237,8 +237,8 @@ func TestVoiceDataplane(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A replica stops in this order: its data plane first, then its Lease.
-	cancel()
+	// A replica stops serving with its Lease before it drains.
+	d.KeepVoice()
 	d.SetServing(time.Time{})
 	for {
 		c, err := net.Dial("tcp", javaAddr)
@@ -248,10 +248,13 @@ func TestVoiceDataplane(t *testing.T) {
 		_ = c.Close()
 		time.Sleep(time.Millisecond)
 	}
-	if got := send(); got != "forwarded" {
-		t.Fatalf("a voice packet while a session drains was %q; want it forwarded", got)
+	for _, when := range []string{"after serving ended", "while a session drains"} {
+		if got := send(); got != "forwarded" {
+			t.Fatalf("a voice packet %s was %q; want it forwarded", when, got)
+		}
+		reply()
+		cancel()
 	}
-	reply()
 
 	// Route changes still reach voice during the drain.
 	spec.Drain = true
