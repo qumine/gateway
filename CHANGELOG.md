@@ -8,6 +8,10 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 - The gateway Role no longer grants `patch` on Leases, which no release has used.
 
+### Fixed
+
+- A Bedrock join whose offer stalls or arrives incomplete now gets a `400` instead of an empty `200`.
+
 ## 0.5.0 — 2026-12-23
 
 ### Added

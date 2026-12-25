@@ -176,12 +176,15 @@ func readOffer(w http.ResponseWriter, req *http.Request) ([]byte, bool) {
 	}
 	offer, err := io.ReadAll(http.MaxBytesReader(w, req.Body, maxSignalingBody))
 	if err != nil {
-		if req.Context().Err() != nil {
-			return nil, false
+		if req.Context().Err() == nil {
+			bedrockJoins["malformed"].Inc()
 		}
-		bedrockJoins["malformed"].Inc()
+		// A read error can cancel the context while the client still waits, and
+		// a handler that writes nothing sends an empty 200.
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			plain(w, http.StatusRequestEntityTooLarge, "the offer is too large")
+		} else {
+			plain(w, http.StatusBadRequest, "could not read the offer")
 		}
 		return nil, false
 	}
