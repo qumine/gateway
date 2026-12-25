@@ -155,7 +155,7 @@ func (c *Counters) WakeRequested(ref routing.RouteRef) {
 	})
 }
 
-// SessionCounted returns an idempotent release function for the end of this session.
+// SessionCounted returns a release function to call once, at the end of this session.
 func (c *Counters) SessionCounted(ref routing.RouteRef) func() {
 	c.mu.Lock()
 	rc := c.get(ref)
@@ -171,7 +171,7 @@ func (c *Counters) SessionCounted(ref routing.RouteRef) func() {
 		c.signal()
 	}
 	c.mu.Unlock()
-	return sync.OnceFunc(func() {
+	return func() {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		rc.active--
@@ -185,7 +185,7 @@ func (c *Counters) SessionCounted(ref routing.RouteRef) func() {
 				c.stopTickerLocked(rc)
 			}
 		}
-	})
+	}
 }
 
 // Sync takes each applied snapshot: it starts and stops the activity

@@ -33,11 +33,9 @@ type Options struct {
 	// ShutdownTimeout is how long open connections may continue after the
 	// sockets closed on shutdown.
 	ShutdownTimeout time.Duration
-	// Java serves the connections of Java listeners, Bedrock the
-	// signaling requests and media of Bedrock listeners.
-	Java    JavaOptions
-	Bedrock BedrockOptions
-	Log     *slog.Logger
+	Java            JavaOptions
+	Bedrock         BedrockOptions
+	Log             *slog.Logger
 }
 
 // Dataplane serves the current snapshot. Its sockets are Run's alone.
@@ -131,7 +129,8 @@ func (d *Dataplane) Apply(s *routing.Snapshot) (prev *routing.Snapshot) {
 
 // SetServing accepts and routes new connections until until, or stops when
 // it is zero; a later call moves the deadline. While not serving, every
-// socket is closed.
+// listener is closed; a Bedrock relay keeps its UDP socket until its
+// sessions end.
 func (d *Dataplane) SetServing(until time.Time) {
 	var next *time.Time
 	if !until.IsZero() {

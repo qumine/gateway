@@ -2,7 +2,6 @@ package minecraft
 
 import (
 	"encoding/binary"
-	"fmt"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -23,20 +22,11 @@ func StartsHandshake(b []byte) bool {
 	return length <= MaxHandshake && b[2] == packetHandshake
 }
 
-// LegacyFormat is the generation of a legacy server list ping.
-type LegacyFormat int
-
-// Legacy formats have different reply layouts. Only the last one carries a host.
-const (
-	LegacyBeta LegacyFormat = iota // "FE" (Beta 1.8 to 1.3)
-	Legacy14                       // "FE 01" (1.4 and 1.5)
-	Legacy16                       // "FE 01 FA" and MC|PingHost with the protocol and hostname (1.6)
-)
-
-// LegacyPing is what the gateway reads from a legacy server list ping.
+// LegacyPing is what the gateway reads from a legacy server list ping:
+// "FE" (Beta 1.8 to 1.3), "FE 01" (1.4 and 1.5), or "FE 01 FA" and
+// MC|PingHost with the protocol and hostname (1.6).
 type LegacyPing struct {
-	Format LegacyFormat
-	// Set for Legacy16 only.
+	HasHost         bool // the 1.6 form; the others leave the rest unset
 	ProtocolVersion byte
 	Hostname        string
 }
@@ -46,66 +36,62 @@ const MaxLegacyPing = 3 + 2 + 2*len(pingHostChannel) + 2 + 1 + 2 + 2*255 + 4
 
 const pingHostChannel = "MC|PingHost"
 
-// ParseLegacyPing decodes the bytes read so far of a legacy ping. complete
-// is false while a longer form could still follow; the caller decides how
-// long to wait (1.4 clients send "FE 01" and wait for an answer) and then
-// uses the shorter form.
-func ParseLegacyPing(b []byte) (p LegacyPing, complete bool, err error) {
-	if len(b) == 0 || b[0] != LegacyPingByte {
-		return p, false, fmt.Errorf("%w: not a legacy ping", errMalformed)
-	}
-	if len(b) == 1 {
-		return LegacyPing{Format: LegacyBeta}, false, nil
+// ParseLegacyPing decodes the bytes read so far of a legacy ping, which
+// start with LegacyPingByte. complete is false while a longer form could
+// still follow; the caller decides how long to wait (1.4 clients send
+// "FE 01" and wait for an answer) and then uses the shorter form.
+func ParseLegacyPing(b []byte) (p LegacyPing, complete bool) {
+	if len(b) < 2 {
+		return p, false
 	}
 	if b[1] != 0x01 {
-		return LegacyPing{Format: LegacyBeta}, true, nil
+		return p, true
 	}
-	p.Format = Legacy14
 	if len(b) == 2 {
-		return p, false, nil
+		return p, false
 	}
 	if b[2] != 0xFA {
-		return p, true, nil
+		return p, true
 	}
 	// FA <u16 channel length> <channel UTF-16BE> <u16 data length>
 	// <u8 protocol> <u16 hostname length> <hostname UTF-16BE> <u32 port>
 	rest := b[3:]
 	need := func(n int) bool { return len(rest) >= n }
 	if !need(2) {
-		return p, false, nil
+		return p, false
 	}
 	if n := int(binary.BigEndian.Uint16(rest)); n != len(pingHostChannel) {
-		return LegacyPing{Format: Legacy14}, true, nil
+		return p, true
 	}
 	rest = rest[2:]
 	if !need(2 * len(pingHostChannel)) {
-		return p, false, nil
+		return p, false
 	}
 	if decodeUTF16(rest[:2*len(pingHostChannel)]) != pingHostChannel {
-		return LegacyPing{Format: Legacy14}, true, nil
+		return p, true
 	}
 	rest = rest[2*len(pingHostChannel):]
 	if !need(2) {
-		return p, false, nil
+		return p, false
 	}
 	dataLen := int(binary.BigEndian.Uint16(rest))
 	rest = rest[2:]
 	if !need(3) {
-		return p, false, nil
+		return p, false
 	}
 	proto := rest[0]
 	hostLen := int(binary.BigEndian.Uint16(rest[1:]))
 	if hostLen > 255 || dataLen != 7+2*hostLen {
-		return LegacyPing{Format: Legacy14}, true, nil
+		return p, true
 	}
 	if !need(dataLen) {
-		return p, false, nil
+		return p, false
 	}
 	return LegacyPing{
-		Format:          Legacy16,
+		HasHost:         true,
 		ProtocolVersion: proto,
 		Hostname:        decodeUTF16(rest[3 : 3+2*hostLen]),
-	}, true, nil
+	}, true
 }
 
 // LegacyKickPacket answers a 1.6 legacy ping with a kick packet carrying the

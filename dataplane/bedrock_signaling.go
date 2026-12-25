@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log/slog"
+	"maps"
 	"mime"
 	"net"
 	"net/http"
@@ -229,8 +229,7 @@ func (s *signaling) waitTimeout(b *routing.Binding) time.Duration {
 }
 
 func readyForJoin(b *routing.Binding) bool {
-	be := b.Bedrock
-	return !b.Drain && be != nil && be.Resolved && len(be.Endpoints) > 0 && len(be.Media) == len(be.Endpoints)
+	return !b.Drain && len(b.Bedrock.Endpoints) > 0
 }
 
 // A controller can clear wakeOnJoin before endpoints appear. Only admission
@@ -238,7 +237,7 @@ func readyForJoin(b *routing.Binding) bool {
 func (s *signaling) waitReady(ctx context.Context, host string, route *routing.Binding, client netip.Addr, timeout time.Duration) *routing.Binding {
 	start := time.Now()
 	// Give short waits multiple readiness checks before their deadline.
-	poll := min(250*time.Millisecond, max(time.Nanosecond, timeout/10))
+	poll := min(250*time.Millisecond, timeout/10)
 	timer := time.NewTimer(poll)
 	defer timer.Stop()
 	for {
@@ -289,9 +288,7 @@ func (s *signaling) refuse(ctx context.Context, w http.ResponseWriter, route *ro
 // Log the route and bounded failure reasons. Signaling payloads and
 // backend error strings can contain private negotiation identifiers.
 func (s *signaling) debug(ctx context.Context, route *routing.Binding, msg, reason string) {
-	if s.b.opts.Log.Enabled(ctx, slog.LevelDebug) {
-		s.b.opts.Log.DebugContext(ctx, msg, "route", route.Route.String(), "port", s.port, "reason", reason)
-	}
+	s.b.opts.Log.DebugContext(ctx, msg, "route", route.Route.String(), "port", s.port, "reason", reason)
 }
 
 // Recheck the route after dialing. Both endpoints must still belong to
@@ -302,9 +299,9 @@ func (s *signaling) forward(req *http.Request, host string, b *routing.Binding, 
 	switch {
 	case b.Drain:
 		return nil, b, bedrockPair{}, "drained"
-	case be == nil || !be.Resolved:
+	case !be.Resolved:
 		return nil, b, bedrockPair{}, "unresolved"
-	case len(be.Endpoints) == 0 || len(be.Media) != len(be.Endpoints):
+	case len(be.Endpoints) == 0:
 		return nil, b, bedrockPair{}, "no ready endpoint"
 	}
 	conn, idx, err := dialEndpoint(ctx, "bedrock", be.Endpoints, s.b.opts.DialTimeout, s.b.opts.Dial)
@@ -335,9 +332,6 @@ type bedrockPair struct {
 }
 
 func (p bedrockPair) ready(backend *routing.Backend) bool {
-	if backend == nil || !backend.Resolved || len(backend.Endpoints) != len(backend.Media) {
-		return false
-	}
 	i := slices.Index(backend.Endpoints, p.signaling)
 	return i >= 0 && backend.Media[i] == p.media
 }
@@ -362,11 +356,8 @@ func (s *signaling) exchange(conn net.Conn, req *http.Request, body []byte) (*si
 	// DialContext stops observing cancellation once connected. An abandoned
 	// offer should release its backend socket before the request deadline.
 	stop := context.AfterFunc(req.Context(), func() { _ = conn.Close() })
-	defer func() {
-		if stop() {
-			_ = conn.Close()
-		}
-	}()
+	defer conn.Close()
+	defer stop()
 	_ = conn.SetDeadline(time.Now().Add(s.b.opts.RequestTimeout))
 	h := req.Header.Clone()
 	// The client has already sent its offer. A second 100 Continue from
@@ -380,9 +371,7 @@ func (s *signaling) exchange(conn net.Conn, req *http.Request, body []byte) (*si
 			h.Del(k)
 		}
 	}
-	if ip := clientAddr(req); ip.IsValid() {
-		h.Set("X-Forwarded-For", ip.String())
-	}
+	h.Set("X-Forwarded-For", clientAddr(req).String())
 	out := &http.Request{
 		Method: req.Method, URL: &url.URL{Path: req.URL.Path, RawQuery: req.URL.RawQuery},
 		Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
@@ -414,9 +403,7 @@ func (s *signaling) exchange(conn net.Conn, req *http.Request, body []byte) (*si
 }
 
 func (res *signalingResponse) writeTo(w http.ResponseWriter) {
-	for k, v := range res.header {
-		w.Header()[k] = slices.Clone(v)
-	}
+	maps.Copy(w.Header(), res.header)
 	for _, k := range hopHeaders {
 		w.Header().Del(k)
 	}
@@ -432,9 +419,6 @@ func plain(w http.ResponseWriter, code int, msg string) {
 }
 
 func clientAddr(req *http.Request) netip.Addr {
-	ap, err := netip.ParseAddrPort(req.RemoteAddr)
-	if err != nil {
-		return netip.Addr{}
-	}
+	ap, _ := netip.ParseAddrPort(req.RemoteAddr)
 	return ap.Addr().Unmap()
 }

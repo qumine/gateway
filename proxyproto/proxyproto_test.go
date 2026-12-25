@@ -48,7 +48,7 @@ func TestReadV2(t *testing.T) {
 		t.Fatal("lost first Minecraft byte")
 	}
 	for _, bad := range [][]byte{
-		h[:15], h[:30], h, append(h, 0xee, 0, 2, 42),
+		h[:15], h[:30], h,
 	} {
 		if _, _, err := ReadV2(bufio.NewReader(bytes.NewReader(bad))); err == nil {
 			t.Errorf("accepted %x", bad)

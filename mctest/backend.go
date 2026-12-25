@@ -142,7 +142,6 @@ func (b *Backend) serve(c net.Conn) {
 	go b.handle(c, rec)
 }
 
-// recorder records everything read through it.
 type recorder struct {
 	r   io.Reader
 	b   *Backend
@@ -180,7 +179,7 @@ func (b *Backend) handle(c net.Conn, rec *Received) {
 		// Answer legacy pings like a 1.6+ server.
 		buf := make([]byte, minecraft.MaxLegacyPing)
 		n, _ := r.Read(buf)
-		p, _, _ := minecraft.ParseLegacyPing(buf[:n])
+		p, _ := minecraft.ParseLegacyPing(buf[:n])
 		_, _ = c.Write(minecraft.LegacyKickPacket(p, BackendMOTD))
 		return
 	}

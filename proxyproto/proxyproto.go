@@ -57,7 +57,7 @@ func HeaderV2(src, dst net.Addr) []byte {
 
 func tcpAddrPort(a net.Addr) (netip.AddrPort, bool) {
 	t, ok := a.(*net.TCPAddr)
-	if !ok || t == nil {
+	if !ok {
 		return netip.AddrPort{}, false
 	}
 	ap := t.AddrPort()
@@ -71,7 +71,7 @@ func tcpAddrPort(a net.Addr) (netip.AddrPort, bool) {
 var errInvalid = errors.New("invalid TCP PROXY v2 header")
 
 // ReadV2 reads one PROXY command for TCP from an already trusted peer.
-// The caller sets the deadline. Discard framed TLVs without forwarding them.
+// The caller sets the deadline. Discard the TLVs unread.
 func ReadV2(r *bufio.Reader) (*net.TCPAddr, *net.TCPAddr, error) {
 	var h [headerSize]byte
 	if _, err := io.ReadFull(r, h[:]); err != nil {
@@ -97,22 +97,8 @@ func ReadV2(r *bufio.Reader) (*net.TCPAddr, *net.TCPAddr, error) {
 	if _, err := io.ReadFull(r, addr[:size]); err != nil {
 		return nil, nil, err
 	}
-	for remaining > 0 {
-		var tlv [3]byte
-		if remaining < len(tlv) {
-			return nil, nil, errInvalid
-		}
-		if _, err := io.ReadFull(r, tlv[:]); err != nil {
-			return nil, nil, err
-		}
-		n := int(binary.BigEndian.Uint16(tlv[1:]))
-		remaining -= len(tlv) + n
-		if remaining < 0 {
-			return nil, nil, errInvalid
-		}
-		if _, err := r.Discard(n); err != nil {
-			return nil, nil, err
-		}
+	if _, err := r.Discard(remaining); err != nil {
+		return nil, nil, err
 	}
 	width := (size - 4) / 2
 	src := &net.TCPAddr{IP: addr[:width], Port: int(binary.BigEndian.Uint16(addr[size-4:]))}

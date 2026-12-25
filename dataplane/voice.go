@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
-	"log/slog"
 	"maps"
 	"net"
 	"net/netip"
@@ -74,13 +73,6 @@ type voiceFlow struct {
 	receivedBytes  int
 }
 
-// Normally an ID has one owner. Allocate a set only while multiple
-// backends claim the same ID. No packets can pass until one remains.
-type voiceClaim struct {
-	sole      *voicePeer
-	conflicts map[*voicePeer]struct{}
-}
-
 type voiceRelay struct {
 	ctx           context.Context
 	cancel        context.CancelFunc
@@ -90,7 +82,7 @@ type voiceRelay struct {
 	mu            sync.Mutex
 	overCapacity  bool // owned by the socket reconciliation loop
 	peers         map[voiceTarget]*voicePeer
-	owners        map[voiceID]voiceClaim
+	owners        map[voiceID][]*voicePeer
 	registrations int
 	flows         map[voiceID]voiceFlow
 	budgets       map[netip.Addr]int
@@ -101,7 +93,7 @@ func newVoiceRelay(ctx context.Context, socket *net.UDPConn, dp *Dataplane, port
 	ctx, cancel := context.WithCancel(ctx)
 	return &voiceRelay{
 		ctx: ctx, cancel: cancel, socket: socket, dp: dp, port: port,
-		peers: make(map[voiceTarget]*voicePeer), owners: make(map[voiceID]voiceClaim),
+		peers: make(map[voiceTarget]*voicePeer), owners: make(map[voiceID][]*voicePeer),
 		flows: make(map[voiceID]voiceFlow), budgets: make(map[netip.Addr]int),
 	}
 }
@@ -109,7 +101,7 @@ func newVoiceRelay(ctx context.Context, socket *net.UDPConn, dp *Dataplane, port
 func (v *voiceRelay) stop() { v.cancel(); _ = v.socket.Close() }
 
 func availableVoice(b *routing.Binding, port int32) bool {
-	return b != nil && available(b) && b.Voice != nil && b.Voice.Resolved && slices.Contains(b.VoiceListeners, port)
+	return b != nil && available(b) && slices.Contains(b.VoiceListeners, port)
 }
 
 // Recheck the active snapshot on both directions, including during a
@@ -118,11 +110,7 @@ func (v *voiceRelay) current(p *voicePeer) bool {
 	if !v.dp.Serving() || v.ctx.Err() != nil {
 		return false
 	}
-	s := v.dp.Snapshot()
-	if s == nil {
-		return false
-	}
-	b := s.Bindings[p.target.route.NamespacedName]
+	b := v.dp.Snapshot().Bindings[p.target.route.NamespacedName]
 	if !availableVoice(b, v.port) || b.Route != p.target.route {
 		return false
 	}
@@ -170,9 +158,7 @@ func (v *voiceRelay) update(s *routing.Snapshot) {
 					return
 				}
 				voiceFailures[stage].Inc()
-				if v.dp.opts.Log.Enabled(ctx, slog.LevelDebug) {
-					v.dp.opts.Log.DebugContext(ctx, "voice subscription interrupted", "port", v.port, "route", p.target.route.String(), "stage", stage)
-				}
+				v.dp.opts.Log.DebugContext(ctx, "voice subscription interrupted", "port", v.port, "route", p.target.route.String(), "stage", stage)
 				select {
 				case <-ctx.Done():
 					return
@@ -196,33 +182,22 @@ func (v *voiceRelay) replace(p *voicePeer, ids map[voiceID]struct{}) {
 		if _, ok := ids[id]; ok {
 			continue
 		}
-		claim := v.owners[id]
-		if claim.sole == p {
+		v.owners[id] = slices.DeleteFunc(v.owners[id], func(o *voicePeer) bool { return o == p })
+		if len(v.owners[id]) == 0 {
 			delete(v.owners, id)
-			continue
-		}
-		delete(claim.conflicts, p)
-		if len(claim.conflicts) == 1 {
-			for remaining := range claim.conflicts {
-				v.owners[id] = voiceClaim{sole: remaining}
-			}
 		}
 	}
 	for id := range ids {
-		if _, ok := p.ids[id]; ok {
-			continue
-		}
-		claim, exists := v.owners[id]
-		switch {
-		case !exists:
-			v.owners[id] = voiceClaim{sole: p}
-		case claim.sole != nil:
-			v.owners[id] = voiceClaim{conflicts: map[*voicePeer]struct{}{claim.sole: {}, p: {}}}
-		default:
-			claim.conflicts[p] = struct{}{}
+		if _, ok := p.ids[id]; !ok {
+			v.owners[id] = append(v.owners[id], p)
 		}
 	}
 	p.ids = ids
+}
+
+func (v *voiceRelay) solelyOwns(p *voicePeer, id voiceID) bool {
+	owners := v.owners[id]
+	return len(owners) == 1 && owners[0] == p
 }
 
 func (v *voiceRelay) subscribe(ctx context.Context, p *voicePeer) string {
@@ -260,9 +235,7 @@ func (v *voiceRelay) subscribe(ctx context.Context, p *voicePeer) string {
 	var second int64
 	var reports int
 	for {
-		if err := stream.SetReadDeadline(time.Now().Add(voiceReportTimeout)); err != nil {
-			return "read"
-		}
+		_ = stream.SetReadDeadline(time.Now().Add(voiceReportTimeout))
 		if _, err := io.ReadFull(stream, header[:]); err != nil {
 			return "read"
 		}
@@ -305,25 +278,13 @@ func (v *voiceRelay) subscribe(ctx context.Context, p *voicePeer) string {
 	}
 }
 
-func (v *voiceRelay) readUntil(deadline time.Time) bool {
-	if err := v.socket.SetReadDeadline(deadline); err != nil {
-		if v.ctx.Err() == nil && !errors.Is(err, net.ErrClosed) {
-			v.dp.opts.Log.Error("voice listener stopped", "port", v.port, "err", err)
-		}
-		return false
-	}
-	return true
-}
-
 func (v *voiceRelay) run() {
 	defer func() { v.wg.Wait(); voiceFlows.Sub(float64(len(v.flows))) }()
 	defer v.stop()
 	var buf [voiceEnvelope + maxVoicePacket + 1]byte
 	var backoff time.Duration
 	next := time.Now().Add(time.Second)
-	if !v.readUntil(next) {
-		return
-	}
+	_ = v.socket.SetReadDeadline(next)
 	for {
 		n, src, err := v.socket.ReadFromUDPAddrPort(buf[voiceEnvelope:])
 		if errors.Is(err, net.ErrClosed) {
@@ -333,7 +294,7 @@ func (v *voiceRelay) run() {
 		if !now.Before(next) {
 			v.mu.Lock()
 			for k, f := range v.flows {
-				if v.owners[f.id].sole != f.owner || now.Sub(f.last) > voiceIdle {
+				if !v.solelyOwns(f.owner, f.id) || now.Sub(f.last) > voiceIdle {
 					delete(v.flows, k)
 					voiceFlows.Dec()
 					continue
@@ -344,9 +305,7 @@ func (v *voiceRelay) run() {
 			clear(v.budgets)
 			v.mu.Unlock()
 			next = now.Add(time.Second)
-			if !v.readUntil(next) {
-				return
-			}
+			_ = v.socket.SetReadDeadline(next)
 		}
 		if err != nil {
 			if v.ctx.Err() != nil {
@@ -400,14 +359,15 @@ func (v *voiceRelay) prepareForward(src netip.AddrPort, data []byte, now time.Ti
 		return nil, "limited"
 	}
 	v.budgets[src.Addr()]++
-	claim, known := v.owners[id]
-	if !known {
+	owners := v.owners[id]
+	if len(owners) == 0 {
 		return nil, "unknown"
 	}
-	p := claim.sole
-	if p == nil {
+	// No packets pass while several backends claim the same ID.
+	if len(owners) > 1 {
 		return nil, "ambiguous"
 	}
+	p := owners[0]
 	if !v.current(p) {
 		return nil, "unavailable"
 	}
@@ -459,7 +419,7 @@ func (v *voiceRelay) replies(p *voicePeer, udp *net.UDPConn) {
 		tag := voiceID(buf[16:voiceEnvelope])
 		v.mu.Lock()
 		flow, ok := v.flows[tag]
-		valid := ok && flow.owner == p && v.owners[flow.id].sole == p && p.udp == udp && p.token == voiceID(buf[:16]) && time.Since(flow.last) < voiceIdle && v.current(p)
+		valid := ok && flow.owner == p && v.solelyOwns(p, flow.id) && p.udp == udp && p.token == voiceID(buf[:16]) && time.Since(flow.last) < voiceIdle && v.current(p)
 		if !valid {
 			v.mu.Unlock()
 			voicePackets["reply_dropped"].Inc()

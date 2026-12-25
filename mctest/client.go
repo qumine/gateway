@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -85,15 +84,17 @@ func Join(c net.Conn, host string) (string, error) {
 }
 
 // ExpectClosed sends a handshake and a Status Request on c and reports an
-// error unless the gateway closes c without a response.
+// error unless the gateway closes c at once without a response. It needs a
+// synctest bubble, where time only passes while the gateway waits.
 func ExpectClosed(c net.Conn, host string, intent minecraft.Intent) error {
+	start := time.Now()
 	_, _ = c.Write(append(Handshake(host, 767, intent), statusRequest()...))
-	b, err := io.ReadAll(c)
+	b, _ := io.ReadAll(c)
 	if len(b) > 0 {
 		return fmt.Errorf("got %d bytes, want none", len(b))
 	}
-	if ne, ok := errors.AsType[net.Error](err); ok && ne.Timeout() {
-		return errors.New("connection left open")
+	if d := time.Since(start); d != 0 {
+		return fmt.Errorf("closed after %v, want at once", d)
 	}
 	return nil
 }

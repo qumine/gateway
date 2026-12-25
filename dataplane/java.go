@@ -52,7 +52,7 @@ type JavaOptions struct {
 	// CountDelay replaces the minute a login stays open after its
 	// Encryption Response before it is counted (tests).
 	CountDelay time.Duration
-	// Dial replaces dialing TCP with DialTimeout.
+	// Dial replaces the TCP dialer; DialTimeout still bounds each attempt.
 	Dial func(ctx context.Context, address string) (net.Conn, error)
 	// Hooks is required.
 	Hooks Hooks
@@ -286,17 +286,13 @@ func (j *pendingJava) serveLegacy(ctx, hard context.Context, log *slog.Logger, c
 	for len(buf) < cap(buf) {
 		n, err := br.Read(buf[len(buf):cap(buf)])
 		buf = buf[:len(buf)+n]
-		if _, complete, perr := minecraft.ParseLegacyPing(buf); complete || perr != nil || err != nil {
+		if _, complete := minecraft.ParseLegacyPing(buf); complete || err != nil {
 			break
 		}
 	}
-	p, _, err := minecraft.ParseLegacyPing(buf)
-	if err != nil || p.Format != minecraft.Legacy16 {
-		if err != nil {
-			recordHandshake("legacy", resultMalformed)
-		} else {
-			recordHandshake("legacy", resultClosed)
-		}
+	p, _ := minecraft.ParseLegacyPing(buf)
+	if !p.HasHost {
+		recordHandshake("legacy", resultClosed)
 		closeGracefully(conn, br)
 		return
 	}

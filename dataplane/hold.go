@@ -18,7 +18,7 @@ import (
 	"github.com/qumine/gateway/routing"
 )
 
-// See docs/hold.md.
+// See docs/maintainers/hold.md.
 const (
 	DefaultMaxHeld = 1000
 	// The client drops a connection that is silent for 30 seconds.
@@ -168,12 +168,6 @@ func (j *Java) holdConfiguration(ctx context.Context, conn net.Conn, br *bufio.R
 			if !addr.IsValid() {
 				continue
 			}
-			// A probe that ends together with the hold does not extend it.
-			select {
-			case <-deadline.C:
-				return c.timedOut()
-			default:
-			}
 			if outcome := c.transferTo(addr); outcome != "" {
 				return outcome
 			}
@@ -291,5 +285,5 @@ func (c *heldClient) transferTo(addr netip.AddrPort) (outcome string) {
 
 // available reports whether a route's backend can take a connection.
 func available(b *routing.Binding) bool {
-	return !b.Drain && b.Backend != nil && b.Backend.Resolved && len(b.Backend.Endpoints) > 0
+	return !b.Drain && len(b.Backend.Endpoints) > 0
 }

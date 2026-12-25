@@ -175,31 +175,25 @@ func disconnectReason(payload []byte) (string, bool) {
 
 // Proxy is a decoded PROXY protocol v2 header.
 type Proxy struct {
-	Local       bool
 	Source      netip.AddrPort
 	Destination netip.AddrPort
 }
 
 const proxySignature = "\r\n\r\n\x00\r\nQUIT\n"
 
-// parseProxy decodes a PROXY v2 header of the families the gateway sends.
+// parseProxy decodes a PROXY v2 header of the families the gateway sends. b
+// is a whole header whose signature the caller checked; LOCAL has no addresses.
 func parseProxy(b []byte) (Proxy, bool) {
-	if len(b) < 16 || string(b[:12]) != proxySignature || b[12]>>4 != 2 {
-		return Proxy{}, false
-	}
 	a := b[16:]
-	if len(a) != int(binary.BigEndian.Uint16(b[14:])) {
-		return Proxy{}, false
-	}
 	switch {
 	case b[12] == 0x20:
-		return Proxy{Local: true}, true
-	case b[13] == 0x11 && len(a) == 12:
+		return Proxy{}, true
+	case b[12] == 0x21 && b[13] == 0x11 && len(a) == 12:
 		return Proxy{
 			Source:      netip.AddrPortFrom(netip.AddrFrom4([4]byte(a[0:4])), binary.BigEndian.Uint16(a[8:])),
 			Destination: netip.AddrPortFrom(netip.AddrFrom4([4]byte(a[4:8])), binary.BigEndian.Uint16(a[10:])),
 		}, true
-	case b[13] == 0x21 && len(a) == 36:
+	case b[12] == 0x21 && b[13] == 0x21 && len(a) == 36:
 		return Proxy{
 			Source:      netip.AddrPortFrom(netip.AddrFrom16([16]byte(a[0:16])), binary.BigEndian.Uint16(a[32:])),
 			Destination: netip.AddrPortFrom(netip.AddrFrom16([16]byte(a[16:32])), binary.BigEndian.Uint16(a[34:])),

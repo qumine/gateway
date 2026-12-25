@@ -210,7 +210,6 @@ func FuzzRewriteOffer(f *testing.F) {
 				t.Fatalf("candidate line left: %q in %q", l, out)
 			}
 		}
-		// Rewriting again changes nothing.
 		again, err := RewriteOffer(out)
 		if err != nil || !bytes.Equal(again, out) {
 			t.Fatalf("second rewrite: %q, %v; want %q", again, err, out)

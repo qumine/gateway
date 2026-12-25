@@ -10,7 +10,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/metrics"
 )
 
-// Connection results.
 const (
 	resultProxied     = "proxied"
 	resultUnavailable = "unavailable"
@@ -20,7 +19,6 @@ const (
 	resultLegacy      = "legacy_answered"
 )
 
-// Hold outcomes.
 const (
 	holdTransferred = "transferred"
 	holdTimedOut    = "timed_out"
@@ -135,7 +133,6 @@ func init() {
 		}
 	}
 	handshakes.WithLabelValues("legacy", resultLegacy)
-	handshakes.WithLabelValues("legacy", resultMalformed)
 	handshakes.WithLabelValues("unknown", resultMalformed)
 
 	metrics.Registry.MustRegister(openConnections, countedConnections, heldConnections, holdDuration, bedrockPending, bedrockSessions)

@@ -23,9 +23,6 @@ type countedSession struct {
 func (c *countedSession) start() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.closed || c.timer != nil {
-		return
-	}
 	c.timer = time.AfterFunc(c.delay, func() {
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -43,7 +40,6 @@ func (c *countedSession) close() {
 		c.timer.Stop()
 	}
 	release := c.release
-	c.release = nil
 	c.mu.Unlock()
 	if release != nil {
 		countedConnections.Dec()
