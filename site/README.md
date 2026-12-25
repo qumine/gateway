@@ -32,6 +32,4 @@ The `Docs` check in [Pull Request](../.github/workflows/pull-request.yml) verifi
 
 ## Artwork
 
-Both portal renders use a one-metre block grid and a four-by-five obsidian frame around a two-by-three opening. The full scene includes grass, stone steps and lanterns. The compact scene trims the landscaping to keep the portal visible at small sizes.
-
 The logos and the daylight and dusk worlds are rendered in Blender Cycles. Block materials use [Vanilla Normals Renewed by Poudingue](https://github.com/Poudingue/Vanilla-Normals-Renewed) and the [CC0 16×16 Block Texture Set by ARoachIFoundOnMyPillow](https://opengameart.org/content/16x16-block-texture-set). The site contains the rendered scenes only.

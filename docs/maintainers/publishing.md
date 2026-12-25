@@ -98,9 +98,8 @@ Stop on incomplete uploads, missing provenance, changed tags or conflicting cont
 ## Discord announcements
 
 The **Announce** job in **Release** runs after
-the approved publication succeeds. It checks that GitHub lists the exact
-tag as published and stable, then sends the first three changelog bullets and
-a link to all notes. Rehearsals and drafts never announce a release.
+the approved publication succeeds. It sends the first three changelog bullets
+and a link to all notes. Rehearsals and drafts never announce a release.
 
 Set the repository Actions secret `DISCORD_RELEASE_WEBHOOK` to the channel's
 Discord webhook URL without a query string or a `/github` suffix. The optional

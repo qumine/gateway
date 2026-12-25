@@ -4,7 +4,6 @@ LABEL org.opencontainers.image.title="QuMine Gateway" \
       org.opencontainers.image.url="https://gateway.qumine.io/" \
       org.opencontainers.image.vendor="QuMine" \
       org.opencontainers.image.authors="QuMine contributors"
-ENV HOME=/home/nonroot
 
 # Make and GoReleaser both stage static binaries at <os>/<arch>/gateway.
 ARG TARGETPLATFORM

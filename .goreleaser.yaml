@@ -30,9 +30,6 @@ builds:
     mod_timestamp: "{{ .CommitTimestamp }}"
 
 archives:
-  - id: gateway
-    ids: [gateway]
-    formats: [none]
   - id: diagnostics
     ids: [diagnostics]
     name_template: "qumine-gateway_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
@@ -48,7 +45,6 @@ archives:
 dockers_v2:
   - id: gateway
     ids: [gateway]
-    dockerfile: Dockerfile
     images: [ghcr.io/qumine/gateway]
     tags: ["{{ .Version }}", "{{ .ShortCommit }}"]
     platforms: [linux/amd64, linux/arm64]
@@ -63,7 +59,6 @@ checksum:
 # The squash title is the public change description. The first matching
 # group wins, so a breaking fix must precede both fixes and features.
 changelog:
-  use: git
   abbrev: 8
   format: >-
     {{- $head := index (split .Message ": ") 0 -}}
@@ -93,7 +88,6 @@ changelog:
     - title: Maintenance
       order: 6
 
-# Publication is separate from the read-only CI checks.
 release:
   name_template: "QuMine Gateway {{ .Tag }}"
   header: |
@@ -103,7 +97,6 @@ release:
   github:
     owner: qumine
     name: gateway
-  prerelease: auto
   # The workflow publishes the release once the OCI chart passes a pull check.
   draft: true
   extra_files:

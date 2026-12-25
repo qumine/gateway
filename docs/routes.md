@@ -49,7 +49,7 @@ unavailable:
 
 ## Listener attachment
 
-Without a section name, the route selects every compatible listener. The listener must admit the MinecraftRoute kind and namespace. Gateway API defaults to `Same`, the Helm chart sets `All`, and `Selector` matches namespace labels. `None` denies all where the installed API supports it. An incompatible listener alone yields `NotAllowedByListeners`.
+Without a section name, the route selects every compatible listener. The listener must admit the MinecraftRoute kind and namespace. Gateway API defaults to `Same`, the Helm chart sets `All`, and `Selector` matches namespace labels. An incompatible listener alone yields `NotAllowedByListeners`.
 
 | Protocol | Public sockets | Requirements |
 | --- | --- | --- |
