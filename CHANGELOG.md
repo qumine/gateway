@@ -4,6 +4,8 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+## 0.5.1 — 2026-12-25
+
 ### Changed
 
 - The gateway Role no longer grants `patch` on Leases, which no release has used.
@@ -15,6 +17,11 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 - A replica started with a custom `--replica-name` or `--lease-namespace` keeps its Lease. Kubernetes used to delete it repeatedly, which stopped new connections each time.
 - The debug line `no route` now names the hostname the Java player asked for, without its connection properties.
 - The Service no longer sets `sessionAffinity: ClientIP`, which the AWS cloud provider refuses for a LoadBalancer. Connections from one client address can now reach different replicas. Held-connection limits per IP still apply per replica.
+
+### Upgrade notes
+
+- No chart value changes since 0.5.0. The MinecraftRoute CRD changes only a description.
+- Replicas still on 0.5.0 go silent for shared voice as they stop, so the upgrade itself can interrupt voice once.
 
 ## 0.5.0 — 2026-12-23
 
