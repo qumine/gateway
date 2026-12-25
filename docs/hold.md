@@ -47,7 +47,7 @@ kubectl -n games get minecraftroute survival -w \
   -o custom-columns=NAME:.metadata.name,WAKES:.status.wakeRequests
 ```
 
-## How it works
+## Try the hold
 
 1. Let a test world sleep through its controller. Keep the Service and route present. Confirm the backend has no ready endpoints or the route is drained. Watch the counter in a separate terminal.
 2. Refresh **Multiplayer** at `localhost:25566`. Expect the sleeping MOTD and 0/0 players. Java server-list pings never wake the world.
@@ -76,7 +76,3 @@ A hold cannot preserve an existing play session through a restart. Removing the 
 ## Tested
 
 A vanilla 26.3 client reached backend authentication after transfer and displayed the configured timeout message on an unavailable route. The run used an offline account and ended before authenticated play. Checks for 26.4 and 26.4.1 used client codecs and a fake backend. Verify modded clients and Geyser separately.
-
-### Checking a new Minecraft release
-
-See the [compatibility procedure and evidence](maintainers/hold.md#checking-a-new-minecraft-release) before extending the supported range.

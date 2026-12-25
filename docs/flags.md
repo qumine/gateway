@@ -12,7 +12,7 @@ Use [`gateway explain HOST`](reference.md#explain-a-hostname) for a read-only ro
 | `--bind-address` | all addresses | IP that listener sockets bind to. Must be an IP address |
 | `--lease-namespace` | `$POD_NAMESPACE`, else `qumine-system` | Namespace of the replica and election Leases |
 | `--replica-name` | `$POD_NAME`, else hostname | Replica identity. `$POD_UID` makes the Pod own its Lease |
-| `--replica-lease-duration` / `--replica-lease-renew-interval` | 20s / 5s | Replica liveness (the interval must be positive, the duration at least 3 renew intervals) |
+| `--replica-lease-duration` / `--replica-lease-renew-interval` | 20s / 5s | Replica liveness (the interval must be positive, the duration at least 3s and 3 renew intervals) |
 | `--leader-elect` | true | Elect a status writer. Disable only for a single replica. |
 | `--leader-elect-lease-duration` | 15s | Must exceed the renew deadline. |
 | `--leader-elect-renew-deadline` | 10s | Must exceed 1.2 times the retry period. |
@@ -39,7 +39,7 @@ Use [`gateway explain HOST`](reference.md#explain-a-hostname) for a read-only ro
 | `--bedrock-advertise-port` | 0 | Public UDP port in SDP answers for all Bedrock listeners and addresses. Set 1 through 65535 to override each listener’s port. Zero uses the listener port. |
 | `--bedrock-join-wait-timeout` | 0s | Cap on route-requested waits for Bedrock readiness after wake. Zero disables waiting. Maximum 30s. |
 | `--bedrock-wake-policy` | OnJoin | `OnJoin` wakes on POST. `OnDiscovery` also wakes on GET. `Disabled` suppresses all Bedrock wakes. |
-| `--bedrock-tls-dir` | (none) | Directory containing a certificate and key for HTTPS signaling. |
+| `--bedrock-tls-dir` | (none) | Directory with `tls.crt` and `tls.key` for HTTPS signaling, such as a mounted TLS Secret. |
 | `--bedrock-max-sessions` | 10000 | Bedrock media sessions one replica relays at once, joins waiting for their first datagram included. Further joins get `503`. Must be positive |
 | `--bedrock-max-sessions-per-ip` | 8 | Bedrock media sessions of one client IP on a replica, counted like `--bedrock-max-sessions`. The IP is the source of the join request. Raise it when a proxy or load balancer in front hides the players' addresses, since they then share one budget. Must be positive |
 

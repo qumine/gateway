@@ -65,9 +65,7 @@ A replica allows 128 concurrent waiting offers across listeners and eight per cl
 
 ## Replicas
 
-Each replica watches Kubernetes for route definitions, backend endpoints and drain changes. The activity controller reports wake requests and active sessions. This coordination does **not** transfer a live UDP socket or its peer mappings.
-
-The chart uses one Bedrock replica and Recreate. A restart interrupts active Bedrock sessions. Java-only deployments retain their existing replica support. A separate Java Gateway can scale independently.
+Bedrock signaling and media must reach the same replica, and a live UDP session cannot move to another one. The chart therefore uses one Bedrock replica and Recreate. A restart interrupts active Bedrock sessions. Java can scale independently on a [separate Gateway](helm.md#separate-java-and-bedrock-releases).
 
 ## Public acceptance
 
@@ -80,12 +78,3 @@ kubectl -n qumine-system describe gateway minecraft
 ```
 
 Check the Bedrock listener and route conditions, then use the hostname from outside the cluster. Verify the list entry, join, move around and reconnect. For cross-play, join the same world from Java too. If the list works but movement fails, [check the UDP path](troubleshooting.md#bedrock-lists-the-world-but-cannot-join).
-
-### Real-client startup test plan
-
-Use one replica and two test hostnames, one sleeping and one ready. Record the Bedrock client platform, build, backend type and version, TLS setting, effective policy and timeout. Repeat with native Bedrock and Geyser. Keep SDP, client addresses and ICE credentials out of reports.
-
-1. Refresh the list under `OnJoin`. Check that wake requests stay flat. Join the ready world and keep a second player moving there throughout the test.
-2. Join the sleeping hostname with the example settings. Record whether the client sends a POST, how long it stays connected and when the endpoint pair becomes ready. Clear drain and wake before publishing the pair within 8s. Check for one wake, a successful answer, UDP binding and movement without a second tap.
-3. Delay readiness beyond 8s. Record the client timeout or 503 and verify a fresh join works once ready. Repeat while canceling in the client, then while replacing the route. Neither abandoned offer should reach the backend.
-4. Refresh with `OnDiscovery` on both sides, then restrict one side to `OnJoin`. Only the first refresh should wake. Repeat with `Disabled` and confirm even a join leaves wake requests unchanged. Compare [join outcomes and relay drops](monitoring.md) across runs and allow for wake coalescing.

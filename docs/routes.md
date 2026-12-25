@@ -63,7 +63,7 @@ On a shared port, the first accepted listener in spec order sets the protocol. A
 
 ## Hostname precedence
 
-1. Gateway reads the Java handshake before the first `?` or NUL, or the Bedrock signaling Host. It removes the port and trailing dot and lowercases the name. For Java 26.4 SRV redirects use the resolved target. Properties such as `_o` and `_id` never select routes or appear in hostname logs.
+1. Gateway reads the Java handshake before the first `?` or NUL, or the Bedrock signaling Host. It removes the port and trailing dot and lowercases the name. For Java 26.4 SRV redirects use the resolved target. Properties such as `_o` and `_id` never select routes.
 2. The most specific listener on the port wins even if it has no matching route. Listener and route hostnames must intersect. Exact matches win, followed by the longest wildcard suffix. `*.example.org` covers one or more extra labels and excludes the bare domain.
 3. For identical claims on a listener, the oldest creation timestamp wins, then namespace and name in ascending order. A whole-Gateway parent reports a conflict lost on any selected listener. See [status](status.md).
 

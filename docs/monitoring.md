@@ -84,7 +84,7 @@ All Gateway labels use fixed values. Find a specific route in the logs or its Ku
 | `voice_subscriptions`, `voice_registrations`, `voice_flows` | Live bridge connections, advertised IDs and recent UDP flows. Each replica learns the same IDs. Summing registrations would overcount them. |
 | `status_write_failures_total{kind}` | Failed activity writes (`counters`), elected writes (`status`) or informer setup (`watch`). Retries count even when repeated log messages are suppressed. |
 
-The binary exposes the standard Go and process collectors and keeps the status writer’s `workqueue_*` metrics with `name="status"`. Extended Go runtime histograms and unused controller and webhook collectors are no longer enabled by importing the full controller manager.
+The binary exposes the standard Go and process collectors and keeps the status writer’s `workqueue_*` metrics with `name="status"`.
 
 ## Dashboard and alerts
 
@@ -118,4 +118,4 @@ qumine_gateway_voice_registrations{job="qumine-gateway"}
 
 Production writes structured JSON to stderr. Filter by `gateway`, `replica`, `logger` and `level`. A lease lapse or forced shutdown is a warning. Per-connection diagnostics use debug. Gateway omits raw ICE fragments and client connection properties from its signaling diagnostics.
 
-The existing `--zap-*` flags configure Go's slog handler. For temporary troubleshooting, use `extraArgs: ["--zap-log-level=debug"]` with Helm. This keeps JSON and enables Kubernetes verbosity 1. Numeric levels select the corresponding Kubernetes verbosity and enable Gateway debug logging. High Kubernetes verbosity can expose request details. Use it briefly. `--zap-devel` switches to console output and debug defaults. Stack traces start at error in production and warning in development.
+The `--zap-*` flags configure Go's slog handler. For temporary troubleshooting, use `extraArgs: ["--zap-log-level=debug"]` with Helm. This keeps JSON and enables Kubernetes verbosity 1. Numeric levels select the corresponding Kubernetes verbosity and enable Gateway debug logging. High Kubernetes verbosity can expose request details. Use it briefly. `--zap-devel` switches to console output and debug defaults. Stack traces start at error in production and warning in development.

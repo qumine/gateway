@@ -6,8 +6,6 @@ The [release workflow](../../.github/workflows/release.yml) rehearses SSH-signed
 
 [Dev Release](../../.github/workflows/dev-release.yml) updates `ghcr.io/qumine/gateway:main` on every push to `main` once its checks pass. A superseded run skips publication. The binary reports `main-<commit SHA>` with `--version`. The stable `latest` tag, Helm charts and release attestations remain on the release workflow.
 
-Use the [public verification steps](../releases.md#verify-a-release) for the published artifacts.
-
 ## Release notes and version choice
 
 GoReleaser groups the squash titles since the previous tag. Use a user-facing
@@ -36,7 +34,7 @@ Check the MinecraftRoute schema against both hand-written routes and current ope
 
 Use `make release-snapshot` with Docker, Buildx, jq and shasum in a clean checkout. This rebuilds the ignored `dist/` directory, checks both local image platforms and verifies the native diagnostics CLI, plus checksums for all six CLI archives, the chart and both manifests. It does not publish anything.
 
-To rehearse in GitHub Actions before tagging, run `gh workflow run release.yml --ref main` without an approval input. The rehearsal also checks the Linux amd64 and arm64 binaries against the Go advisory database using pinned govulncheck. The release maintainer must resolve reported advisories and repeat the rehearsal. If the advisory service is unavailable, retry when it recovers. A failed check blocks publication.
+To rehearse in GitHub Actions before tagging, run `gh workflow run release.yml --ref main` without an approval input. The rehearsal also checks the Gateway and diagnostics CLI binaries against the Go advisory database using pinned govulncheck. The release maintainer must resolve reported advisories and repeat the rehearsal. If the advisory service is unavailable, retry when it recovers. A failed check blocks publication.
 
 ## Trusted signers
 
@@ -83,7 +81,7 @@ docker buildx imagetools inspect ghcr.io/qumine/gateway:latest
 helm show chart oci://ghcr.io/qumine/charts/qumine-gateway
 ```
 
-Download the [release assets](https://github.com/qumine/gateway/releases/latest) to an empty directory and check the SHA-256 sums with `shasum -a 256 -c checksums.txt`. Confirm both image platforms and the [registry access instructions](../helm.md#registry-access). Test the published chart in a disposable cluster.
+Download the [release assets](https://github.com/qumine/gateway/releases/latest) to an empty directory and check the SHA-256 sums with `shasum -a 256 -c checksums.txt`. Confirm both image platforms and the [registry access instructions](../helm.md#registry-access). Follow the [public verification steps](../releases.md#verify-a-release) to check provenance. Test the published chart in a disposable cluster.
 
 ### Resume an interrupted publication
 

@@ -31,4 +31,4 @@ Gateway squash-merges each PR, so the [PR title](../CONTRIBUTING.md#commits-and-
 
 ## Builds on main
 
-Dev Release runs the checks again on `main`, then publishes the development image and [the site](../site/README.md#publish). Pushes take turns, and a newer push replaces one that is still waiting.
+Dev Release runs the checks again on `main`, which fills the caches that later pull requests restore. It then publishes the development image and [the site](../site/README.md#publish). Pushes take turns, and a newer push replaces one that is still waiting.

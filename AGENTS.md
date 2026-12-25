@@ -54,7 +54,7 @@ go test ./dataplane ./minecraft ./nethernet ./proxyproto
 go test ./dataplane -run TestHoldTransfersOnceTheBackendIsReady -count=1
 ```
 
-Use `mctest` for protocol fixtures. Keep forwarding independent of the hold profiles. For a new Java version, run `hack/hold-packets.sh --latest` and verify the [hold exchange](docs/maintainers/hold.md#checking-a-new-minecraft-release) against the release codecs. Omit `--latest` to compare every available report. These checks download Mojang artifacts and require Docker, curl and Python 3.9+.
+Use `mctest` for protocol fixtures. Keep forwarding independent of the hold profiles. For a new Java version, follow the [hold check](docs/maintainers/hold.md#checking-a-new-minecraft-release).
 
 CI runs the full suite. To reproduce it locally use Go 1.27.5 or later, Make, Helm 3.8+, kubectl and [golangci-lint v2.16.0](https://github.com/golangci/golangci-lint/releases/tag/v2.16.0).
 
@@ -65,13 +65,13 @@ make lint verify vet gateway-build chart bundle
 make test
 ```
 
-`make test` downloads isolated API server and etcd binaries for Kubernetes 1.36. A bare `go test ./...` skips envtest without `KUBEBUILDER_ASSETS`. CI runs the full race suite on 1.36 and repeats the API server tests on 1.35 and 1.37. Use `make test-compat ENVTEST_K8S_VERSION=1.35.x` to reproduce a compatibility run. Put new tests that need the Kubernetes API server in the root package, which shares one server and runs in `test-compat`.
+A bare `go test ./...` skips envtest without `KUBEBUILDER_ASSETS`. Use `make test-compat ENVTEST_K8S_VERSION=1.35.x` to reproduce a compatibility run. Put new tests that need the Kubernetes API server in the root package, which shares one server and runs in `test-compat`. See [running checks](CONTRIBUTING.md#running-checks) for the versions CI covers.
 
 Regenerate CRDs, DeepCopy methods and RBAC from their Go declarations with `make generate manifests`. Review generated changes and include them in the same pull request. `make verify` checks for drift.
 
 ## Release examples
 
-Keep install commands independent of the QuMine release number. Omit `--version` for the latest stable OCI chart. Keep the default image tied to the chart's `appVersion` and preserve explicit overrides. Production examples should keep world versions and runtime digests reproducible.
+Keep install commands independent of the QuMine release number. Omit `--version` for the latest stable OCI chart. Keep the default image tied to the chart's `appVersion` and preserve explicit overrides.
 
 ## Commits and pull requests
 

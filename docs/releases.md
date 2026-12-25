@@ -1,6 +1,6 @@
 # Verify QuMine Gateway releases
 
-The [latest stable release](https://github.com/qumine/gateway/releases/latest) provides a Linux image for amd64 and arm64, the Helm archive and [two manifest bundles](manifests.md). Releases through v0.3.1 lack [diagnostics CLI archives](#install-the-diagnostics-cli). The checks below verify every CLI archive listed in the release checksums when available. For installation, follow the [Helm guide](helm.md). For compatibility and migration steps, read the [changelog](../CHANGELOG.md).
+The [latest stable release](https://github.com/qumine/gateway/releases/latest) provides a Linux image for amd64 and arm64, the Helm archive, [diagnostics CLI archives](#install-the-diagnostics-cli) and [two manifest bundles](manifests.md). For installation, follow the [Helm guide](helm.md). For compatibility and migration steps, read the [changelog](../CHANGELOG.md).
 
 ## Verify a release
 
@@ -27,7 +27,7 @@ verify_gateway() {
 (
   set -e
   verify_gateway checksums.txt
-  if [ -f digests.txt ]; then verify_gateway digests.txt; fi
+  verify_gateway digests.txt
   while read -r digest archive; do
     case "$archive" in
       qumine-gateway_*.tar.gz|qumine-gateway_*.zip) verify_gateway "$archive" ;;
@@ -45,9 +45,7 @@ For deployments pinned by digest, verify the same `@sha256:…` reference you in
 
 ## Install the diagnostics CLI
 
-If your release has no CLI archives, use `gateway explain HOST` in the v0.3.1 image or `go run ./cmd/qumine-gateway explain HOST` from a checkout containing the CLI.
-
-Otherwise, choose the archive matching your computer from the verified files above. Linux and macOS use `qumine-gateway_VERSION_linux_ARCH.tar.gz` and `qumine-gateway_VERSION_darwin_ARCH.tar.gz`. Use `amd64` for Intel or AMD and `arm64` for Apple silicon or ARM64. The CLI only runs [read-only hostname diagnostics](reference.md#explain-a-hostname).
+Choose the archive matching your computer from the verified files above. Linux and macOS use `qumine-gateway_VERSION_linux_ARCH.tar.gz` and `qumine-gateway_VERSION_darwin_ARCH.tar.gz`. Use `amd64` for Intel or AMD and `arm64` for Apple silicon or ARM64. The CLI only runs [read-only hostname diagnostics](reference.md#explain-a-hostname).
 
 For example, on Linux amd64, install the executable and optionally link it as a kubectl plugin. Use a directory on your `PATH`. The underscore in the plugin filename maps to a hyphen in the command.
 
@@ -63,16 +61,3 @@ kubectl qumine-gateway explain localhost --gateway qumine-system/minecraft --bed
 ```
 
 On Windows extract `qumine-gateway_VERSION_windows_ARCH.zip` and put `qumine-gateway.exe` on `PATH`. For plugin use, copy it alongside as `kubectl-qumine_gateway.exe`. Pass `--kubeconfig PATH` after the hostname to select another configuration.
-
-## Development images
-
-Use the matching chart and versioned image for a reproducible deployment. The [development image](helm.md#choosing-a-release) follows main and has a separate build process.
-
-<a id="release-notes-and-version-choice"></a>
-<a id="prepare-a-version"></a>
-<a id="trusted-signers"></a>
-<a id="publish"></a>
-<a id="verify-delivery"></a>
-<a id="discord-announcements"></a>
-
-Maintainers can find [publication and delivery procedures](maintainers/publishing.md) in the repository.

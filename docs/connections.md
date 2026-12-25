@@ -8,7 +8,9 @@ Gateway accepts the Java 1.7+ handshake layout with status, login or transfer in
 
 - The handshake timeout defaults to 10s. Gateway tries up to two ready endpoints starting at random, with a 5s dial timeout each. After dialing, it rechecks the route identity, drain state and endpoint readiness before replaying the original bytes.
 - With `proxyProtocol: V2`, Gateway prepends the client's source and destination addresses. To receive these addresses from a trusted load balancer, configure [incoming PROXY v2](helm.md#incoming-proxy-v2) separately. A clean half-close allows the other direction 30s to finish.
-- Drained, missing or unreachable backends use the [unavailable settings](routes.md#unavailable-response). Status reports the client's protocol, zero online players, the configured capacity (default zero), message and optional icon. Logins and transfers can request a wake. [Holds](hold.md) default to a maximum of 1,000 per replica.
+- With [trusted CIDRs](helm.md#incoming-proxy-v2) configured, Gateway checks the TCP peer before reading an incoming header. Only a v2 PROXY command with TCP over IPv4 or IPv6 is accepted. Gateway skips framed TLVs and closes untrusted, plain or malformed connections before routing or waking a server. The header and Minecraft handshake share one deadline. Routing still uses the Java hostname and listener port. The source IP determines hold limits.
+- Each replica shares [Java limits](flags.md#connections-and-shutdown) across listeners. A pending slot covers handshake reading, backend dialing and handshake replay, or the local reply and close. Forwarded sessions and admitted holds release the slot. Players waiting on the same route and endpoints share one slot per readiness probe. If no slot is available, the probe retries on the next tick. At capacity, Gateway closes new sockets before reading a hostname or requesting a wake. Existing sessions continue.
+- Drained, missing or unreachable backends use the [unavailable settings](routes.md#unavailable-response). Status reports the client's protocol, zero online players, the configured capacity (default zero), message and optional icon. Logins and transfers can request a wake. [Holds](hold.md) default to a maximum of 1,000 per replica. A join over a hold limit gets the retry message and can still request a wake.
 - Activity detection expects an encryption response within 16 plain client frames, each at most 32 KiB. Do not rely on it for offline-mode login.
 
 ## Bedrock
@@ -23,7 +25,7 @@ NetherNet clients (26.60+) use HTTP/1.1 or HTTPS. A mismatch between SNI and Hos
 
 The client has 30s to establish UDP through the advertised address. At the first STUN binding request, the hostname must still select the same undrained Bedrock route with the original TCP and UDP endpoint pair ready. Otherwise Gateway drops the pending join and the player must join again.
 
-Gateway drops datagrams above 1500 bytes. Sessions expire after 60s idle. Pending joins count toward both the eight-session limit per signaling IP and the default 10,000 per replica. [Use one Bedrock replica](bedrock.md#replicas).
+Gateway drops datagrams above 1500 bytes. Sessions expire after 60s idle. Pending joins count toward both session limits, which [default](flags.md#bedrock) to eight per signaling IP and 10,000 per replica. [Use one Bedrock replica](bedrock.md#replicas).
 
 ## Voice
 

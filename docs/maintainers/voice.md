@@ -15,9 +15,7 @@ Private UDP in either direction contains the capability, a 16-byte client tag an
 
 Use an isolated network with enforced NetworkPolicies or an encrypted cluster overlay. The private control stream has no built-in TLS and is not a public registration API. A malicious backend reporting someone else's UUID can cause a denial of service for a conflicting ID. It cannot displace the original claim or redirect an existing flow to another client. Keep untrusted route and EndpointSlice writers out of trusted namespaces.
 
-- Per Gateway listener, per replica: 4,096 backend subscriptions, 65,536 registrations, 32,768 recent UDP bindings, 1,024 client packets per IP per second and 160 per flow per second. Replies are capped at 2,048 packets and 1 MiB per flow per second.
-- Per server: 16 Gateway subscribers, up to 1,024 header IDs, four candidate addresses per ID, 4,096 local sockets and a 60-second idle timeout. Unanswered candidates expire after five seconds of silence. Maximum datagram size is 4,096 bytes.
-- Prometheus exposes `qumine_gateway_voice_subscriptions`, `qumine_gateway_voice_registrations`, `qumine_gateway_voice_flows`, `qumine_gateway_voice_packets_total{result}` and `qumine_gateway_voice_subscription_failures_total{stage}`. See the [metric definitions](../monitoring.md#reading-the-signals). Sum packet rates across replicas. Registration counts describe each replica's copy, so summing them overcounts. Check plugin health and two-way traffic using the operator stats endpoint.
+See the [capacity limits](../connections.md#voice) and [metric definitions](../monitoring.md#reading-the-signals). Check plugin health and two-way traffic using the operator stats endpoint.
 
 ## Synthetic validation
 
