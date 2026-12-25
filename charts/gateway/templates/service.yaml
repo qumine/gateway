@@ -15,7 +15,6 @@ spec:
   {{- if ne .Values.service.type "ClusterIP" }}
   externalTrafficPolicy: Local
   {{- end }}
-  sessionAffinity: ClientIP
   selector:
     app.kubernetes.io/name: qumine-gateway
     gateway.networking.k8s.io/gateway-name: {{ .Values.gateway.name | quote }}

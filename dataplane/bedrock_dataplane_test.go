@@ -329,4 +329,10 @@ func TestListenerProtocolChange(t *testing.T) {
 			t.Errorf("%s listener matched Java=%t Bedrock=%t", protocol, java != nil, bedrock != nil)
 		}
 	}
+	// Past the Lease deadline neither router looks up a route.
+	d.SetServing(time.Now())
+	_, java := d.java.router.Route(port, host)
+	if _, bedrock := d.bedrock.router.Route(port, host); java || bedrock {
+		t.Errorf("serving after the deadline: Java=%t Bedrock=%t", java, bedrock)
+	}
 }

@@ -1,10 +1,7 @@
 # Exposes the Gateway's listener ports. externalTrafficPolicy: Local keeps
 # the player's address, which routes with proxyProtocol: V2 pass on to the
 # server and Bedrock signaling passes on in X-Forwarded-For.
-# sessionAffinity: ClientIP keeps a client on one replica per Service port
-# only: kube-proxy tracks the TCP and UDP ports apart, so a Bedrock join's
-# signaling (TCP) and media (UDP) can still reach different replicas. Run
-# Bedrock on a single replica with Recreate (docs/manifests.md, "Bedrock").
+# Run Bedrock on a single replica with Recreate (docs/manifests.md, "Bedrock").
 apiVersion: v1
 kind: Service
 metadata:
@@ -16,7 +13,6 @@ metadata:
 spec:
   type: LoadBalancer
   externalTrafficPolicy: Local
-  sessionAffinity: ClientIP
   selector:
     app.kubernetes.io/name: qumine-gateway
     gateway.networking.k8s.io/gateway-name: minecraft

@@ -134,6 +134,12 @@ func TestLegacyPing(t *testing.T) {
 	if p, complete := ParseLegacyPing(bad); !complete || p.HasHost {
 		t.Errorf("bad channel: %+v %v", p, complete)
 	}
+	// So does a hostname longer than its data, which must not be sliced.
+	bad = bytes.Clone(full)
+	bad[30] = 0xff
+	if p, complete := ParseLegacyPing(bad); !complete || p.HasHost {
+		t.Errorf("bad hostname length: %+v %v", p, complete)
+	}
 }
 
 // The typed response in the proxy tests cannot distinguish omitted

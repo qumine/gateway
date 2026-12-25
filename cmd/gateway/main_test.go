@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/yaml"
 )
 
@@ -16,6 +17,28 @@ func getenv(k string) string {
 		return "gateway-0"
 	}
 	return ""
+}
+
+// The garbage collector deletes a Lease whose owner it cannot find by name in
+// the Lease's own namespace.
+func TestPodOwnsLeaseOnlyUnderItsOwnName(t *testing.T) {
+	env := map[string]string{"POD_NAME": "gateway-0", "POD_NAMESPACE": "games", "POD_UID": "uid"}
+	for _, c := range []struct {
+		args []string
+		want types.UID
+	}{
+		{nil, "uid"},
+		{[]string{"--replica-name=custom"}, ""},
+		{[]string{"--lease-namespace=other"}, ""},
+	} {
+		o, _, _, err := parseFlags(c.args, func(k string) string { return env[k] })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if o.PodUID != c.want {
+			t.Errorf("%q: Lease %s/%s has owner UID %q, want %q", c.args, o.LeaseNamespace, o.Identity, o.PodUID, c.want)
+		}
+	}
 }
 
 func addrs(s ...string) []netip.Addr {

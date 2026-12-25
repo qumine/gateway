@@ -11,7 +11,7 @@ Use [`gateway explain HOST`](reference.md#explain-a-hostname) for a read-only ro
 | `--gateway` | (all) | Serve only `<namespace>/<name>`. The normal setup is one Deployment per Gateway. Without it, the process serves every Gateway of its classes. Do not mix both setups for the same Gateway |
 | `--bind-address` | all addresses | IP that listener sockets bind to. Must be an IP address |
 | `--lease-namespace` | `$POD_NAMESPACE`, else `qumine-system` | Namespace of the replica and election Leases |
-| `--replica-name` | `$POD_NAME`, else hostname | Replica identity. `$POD_UID` makes the Pod own its Lease |
+| `--replica-name` | `$POD_NAME`, else hostname | Replica identity. `$POD_UID` makes the Pod own its Lease unless this or `--lease-namespace` differs from the Pod's own name or namespace. A Lease without an owner stays behind if the replica crashes |
 | `--replica-lease-duration` / `--replica-lease-renew-interval` | 20s / 5s | Replica liveness (the interval must be positive, the duration at least 3s and 3 renew intervals) |
 | `--leader-elect` | true | Elect a status writer. Disable only for a single replica. |
 | `--leader-elect-lease-duration` | 15s | Must exceed the renew deadline. |

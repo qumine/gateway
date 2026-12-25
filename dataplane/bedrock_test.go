@@ -1,6 +1,7 @@
 package dataplane
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -348,21 +349,35 @@ func TestBedrockJoinUnavailable(t *testing.T) {
 	if wakes, _, _ := st.hooks.get(); wakes != 1 {
 		t.Errorf("wakes = %d", wakes)
 	}
-	// A route that changes during the dial answers as it is after.
-	st.router.set("play.example.com", bedrockBinding("srv", true))
-	st.b.opts.Dial = func(ctx context.Context, a string) (net.Conn, error) {
-		b := bedrockBinding("srv", true)
-		b.Drain = true
-		b.Unavailable.DisconnectMessage = "Drained."
-		st.router.set("play.example.com", b)
-		return st.backend.dial(ctx, a)
-	}
-	w = st.do(http.MethodPost, "/v1/join/1", "play.example.com", "application/sdp", offer)
-	if w.Code != http.StatusServiceUnavailable || w.Body.String() != "Drained." {
-		t.Errorf("drained during the dial: %d %q", w.Code, w.Body)
-	}
-	if reqs, _ := st.backend.received(); len(reqs) != 0 {
-		t.Errorf("backend requests = %d", len(reqs))
+	// A route that changes during the dial answers as it is after. Neither
+	// a replica that stopped serving nor a replaced route requests a wake.
+	for _, c := range []struct {
+		name   string
+		change func(r *fakeRouter, b *routing.Binding)
+		body   string
+		wakes  int
+	}{
+		{"drained", func(_ *fakeRouter, b *routing.Binding) { b.Drain = true }, "Changed.", 1},
+		{"recreated", func(_ *fakeRouter, b *routing.Binding) { b.Route.UID = "new" }, "Changed.", 0},
+		{"media replaced", func(_ *fakeRouter, b *routing.Binding) { b.Bedrock.Media[0] = signalingEndpoint }, "Changed.", 1},
+		{"stopped serving", func(r *fakeRouter, _ *routing.Binding) { r.notServing = true }, defaultDisconnectMessage, 0},
+	} {
+		st := newSignalingTest(t, BedrockOptions{})
+		st.b.opts.Dial = func(ctx context.Context, a string) (net.Conn, error) {
+			b := bedrockBinding("srv", true)
+			b.Unavailable.DisconnectMessage = "Changed."
+			c.change(st.router, b)
+			st.router.set("play.example.com", b)
+			return st.backend.dial(ctx, a)
+		}
+		w := st.do(http.MethodPost, "/v1/join/1", "play.example.com", "application/sdp", offer)
+		wakes, _, _ := st.hooks.get()
+		if w.Code != http.StatusServiceUnavailable || w.Body.String() != c.body || wakes != c.wakes {
+			t.Errorf("%s during the dial: %d %q, %d wakes; want 503 %q, %d", c.name, w.Code, w.Body, wakes, c.body, c.wakes)
+		}
+		if reqs, _ := st.backend.received(); len(reqs) != 0 {
+			t.Errorf("%s during the dial: backend requests = %d", c.name, len(reqs))
+		}
 	}
 }
 
@@ -457,6 +472,51 @@ func TestBedrockCanceledSignaling(t *testing.T) {
 	})
 	if wakes, _, _ := st.hooks.get(); wakes != 0 {
 		t.Errorf("canceled requests issued %d wakes", wakes)
+	}
+}
+
+// A failed body read cancels the request context, but the client may still be
+// reading. Only a real connection shows that it gets an answer.
+func TestBedrockUnreadableOffer(t *testing.T) {
+	st := newSignalingTest(t, BedrockOptions{})
+	srv := st.b.server(bedrockListenerPort, st.relay)
+	srv.ReadTimeout = 200 * time.Millisecond
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	for _, c := range []struct {
+		name, body string
+		closeWrite bool
+	}{
+		{"truncated", "Content-Length: 100\r\n\r\nv=0\r\n", true},
+		{"stalled", "Content-Length: 100\r\n\r\nv=0\r\n", false},
+		{"invalid chunk", "Transfer-Encoding: chunked\r\n\r\nzz\r\n", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			conn, err := net.Dial("tcp", ln.Addr().String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+			if _, err := io.WriteString(conn, "POST /v1/join/1 HTTP/1.1\r\nHost: play.example.com\r\nContent-Type: application/sdp\r\n"+c.body); err != nil {
+				t.Fatal(err)
+			}
+			if c.closeWrite {
+				_ = conn.(*net.TCPConn).CloseWrite()
+			}
+			res, err := http.ReadResponse(bufio.NewReader(conn), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			if body, _ := io.ReadAll(res.Body); res.StatusCode != http.StatusBadRequest {
+				t.Errorf("answer = %s with body %q, want 400", res.Status, body)
+			}
+		})
 	}
 }
 

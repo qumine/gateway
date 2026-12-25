@@ -162,7 +162,7 @@ func (j *pendingJava) serveConn(ctx, hard context.Context, conn net.Conn, port i
 	host := hs.Hostname()
 	b, serving := j.router.Route(port, host)
 	if !serving || b == nil {
-		log.LogAttrs(ctx, slog.LevelDebug, "no route", slog.Int("port", int(port)), slog.Bool("serving", serving))
+		log.LogAttrs(ctx, slog.LevelDebug, "no route", slog.String("host", host), slog.Int("port", int(port)), slog.Bool("serving", serving))
 		recordHandshake(hs.Intent.String(), resultNoRoute)
 		closeGracefully(conn, br)
 		return
