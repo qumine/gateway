@@ -75,7 +75,6 @@ func (w *Writer) syncGateway(ctx context.Context, key types.NamespacedName) (tim
 		default:
 			cond(&conds, string(gwapiv1.ListenerConditionProgrammed), false, string(gwapiv1.ListenerReasonPending), "the listener socket is not open")
 		}
-		sortConditions(conds, listenerConditionOrder)
 		listeners = append(listeners, gwapiv1.ListenerStatus{
 			Name: lr.Name, SupportedKinds: lr.SupportedKinds, AttachedRoutes: lr.AttachedRoutes, Conditions: conds,
 		})
@@ -106,11 +105,6 @@ func (w *Writer) ownsClass(ctx context.Context, name string) (bool, error) {
 		return false, client.IgnoreNotFound(err)
 	}
 	return c.Spec.ControllerName == w.Options.ControllerName, nil
-}
-
-var listenerConditionOrder = []string{
-	string(gwapiv1.ListenerConditionAccepted), string(gwapiv1.ListenerConditionProgrammed),
-	string(gwapiv1.ListenerConditionResolvedRefs), string(gwapiv1.ListenerConditionConflicted),
 }
 
 func (w *Writer) syncClass(ctx context.Context, name string) error {

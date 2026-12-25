@@ -130,7 +130,7 @@ Once a second, each replica checks the cached Leases in its namespace and Gatewa
 
 - Allow for failure detection, Lease renewal, cache propagation and the next reporting tick. The fallback depends on a renewing owner, a working Lease watch and a reporting peer in the same scope. It cannot cover a complete API partition or a stopped replica during shutdown.
 - Each observed Lease version counts for at most one configured lease duration by the reader's clock. Removal or replacement of the hint takes effect on the next cache sample. A stale watch cannot keep a world active indefinitely.
-- The list is limited to 32 KiB. If it overflows or the Lease annotation budget is tight, the replica publishes `*`. Peers then withhold idle reports across the scope while continuing to report known activity. This can delay sleep for other worlds. If even the marker cannot fit, the serving Lease takes priority and the fallback is unavailable.
+- The list is limited to 32 KiB. If it overflows, the replica publishes `*`. Peers then withhold idle reports across the scope while continuing to report known activity. This can delay sleep for other worlds.
 
 Readiness does not show counter failures. Alert on the metric, for example when `sum by (kind) (increase(qumine_gateway_status_write_failures_total[10m])) > 0` holds for 15 minutes; `kind="status"` counts the elected replica's failed route, Gateway and GatewayClass status writes, and `kind="watch"` its failures to start watching for them.
 

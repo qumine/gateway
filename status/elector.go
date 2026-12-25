@@ -52,10 +52,11 @@ func (e *Elector) Start(ctx context.Context) error {
 func (e *Elector) term(ctx context.Context) error {
 	ctx, end := context.WithCancel(ctx)
 	defer end()
-	l := &leadership{end: end, done: make(chan struct{}), lead: func(lctx context.Context) {
-		e.Log.Info("became the status writer")
-		e.Lead(lctx)
-	}}
+	// client-go starts OnStartedLeading in a goroutine that may run after Run
+	// returned: once lets no Lead start then, and lead waits for one that did.
+	var once sync.Once
+	var lead sync.WaitGroup
+	led := false
 	lock := &resourcelock.LeaseLock{
 		LeaseMeta:  metav1.ObjectMeta{Namespace: e.Namespace, Name: e.Name},
 		Client:     e.Leases,
@@ -70,7 +71,16 @@ func (e *Elector) term(ctx context.Context) error {
 		RetryPeriod:   e.RetryPeriod,
 		Name:          e.Name,
 		Callbacks: leaderelection.LeaderCallbacks{
-			OnStartedLeading: l.run,
+			OnStartedLeading: func(ctx context.Context) {
+				once.Do(func() {
+					led = true
+					lead.Go(func() {
+						defer end()
+						e.Log.Info("became the status writer")
+						e.Lead(ctx)
+					})
+				})
+			},
 			OnStoppedLeading: func() {},
 		},
 	})
@@ -78,7 +88,9 @@ func (e *Elector) term(ctx context.Context) error {
 		return fmt.Errorf("creating the leader elector: %w", err)
 	}
 	le.Run(ctx)
-	if l.close() {
+	once.Do(func() {})
+	lead.Wait()
+	if led {
 		e.Log.Info("no longer the status writer")
 	}
 	e.release(ctx, lock)
@@ -101,42 +113,4 @@ func (e *Elector) release(ctx context.Context, lock resourcelock.Interface) {
 	if err != nil {
 		e.Log.Error("releasing the leader Lease", "err", err)
 	}
-}
-
-// leadership runs Lead for one term. client-go starts OnStartedLeading in a
-// goroutine that may run after Run returned, so a closed term starts no
-// Lead, and closing waits for one that started.
-type leadership struct {
-	lead func(context.Context)
-	end  context.CancelFunc
-	done chan struct{}
-
-	mu      sync.Mutex
-	started bool
-	closed  bool
-}
-
-func (l *leadership) run(ctx context.Context) {
-	l.mu.Lock()
-	if l.closed {
-		l.mu.Unlock()
-		return
-	}
-	l.started = true
-	l.mu.Unlock()
-	defer close(l.done)
-	defer l.end()
-	l.lead(ctx)
-}
-
-// close reports whether Lead ran, once it returned.
-func (l *leadership) close() bool {
-	l.mu.Lock()
-	l.closed = true
-	started := l.started
-	l.mu.Unlock()
-	if started {
-		<-l.done
-	}
-	return started
 }

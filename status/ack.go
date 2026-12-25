@@ -103,9 +103,6 @@ func (a *ackState) observeRoute(r *gatewayv1alpha1.MinecraftRoute) {
 }
 
 func (a *ackState) observeRouteLocked(r *gatewayv1alpha1.MinecraftRoute) {
-	if r.DeletionTimestamp != nil {
-		return
-	}
 	if g, ok := a.gens[r.UID]; ok && g.generation >= r.Generation {
 		return
 	}

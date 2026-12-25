@@ -143,22 +143,20 @@ func TestRewriteAnswerErrors(t *testing.T) {
 		return bytes.Replace(answer, ufragLine, []byte(with), 1)
 	}
 	tests := []struct {
-		name  string
-		in    []byte
-		addrs []netip.Addr
-		port  uint16
-		want  error
+		name string
+		in   []byte
+		want error
 	}{
-		{"no ufrag", replaceUfrag("a=ice-lite"), advertise, 19132, ErrNoUfrag},
-		{"two ufrags", append(bytes.Clone(answer), "a=ice-ufrag:Other1\r\n"...), advertise, 19132, ErrSDPInvalid},
-		{"ufrag with colon", replaceUfrag("a=ice-ufrag:ab:cd"), advertise, 19132, ErrSDPInvalid},
-		{"ufrag too long", replaceUfrag("a=ice-ufrag:" + strings.Repeat("a", 257)), advertise, 19132, ErrSDPInvalid},
-		{"no media section", []byte("v=0\r\na=ice-ufrag:abcd\r\n"), advertise, 19132, ErrSDPInvalid},
-		{"too many bytes", append(bytes.Clone(answer), bytes.Repeat([]byte("a=x\r\n"), MaxSDPBytes/5)...), advertise, 19132, ErrSDPTooLarge},
+		{"no ufrag", replaceUfrag("a=ice-lite"), ErrNoUfrag},
+		{"two ufrags", append(bytes.Clone(answer), "a=ice-ufrag:Other1\r\n"...), ErrSDPInvalid},
+		{"ufrag with colon", replaceUfrag("a=ice-ufrag:ab:cd"), ErrSDPInvalid},
+		{"ufrag too long", replaceUfrag("a=ice-ufrag:" + strings.Repeat("a", 257)), ErrSDPInvalid},
+		{"no media section", []byte("v=0\r\na=ice-ufrag:abcd\r\n"), ErrSDPInvalid},
+		{"too many bytes", append(bytes.Clone(answer), bytes.Repeat([]byte("a=x\r\n"), MaxSDPBytes/5)...), ErrSDPTooLarge},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, _, err := RewriteAnswer(tt.in, tt.addrs, tt.port)
+			_, _, err := RewriteAnswer(tt.in, advertise, 19132)
 			if !errors.Is(err, tt.want) {
 				t.Errorf("err = %v, want %v", err, tt.want)
 			}

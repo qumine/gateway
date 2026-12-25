@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -79,18 +78,8 @@ type Writer struct {
 	binds   map[int32]error // last route socket state, including peers
 }
 
-// Most rebuilds only advance activity counters. Compare the fields used
-// for route status directly instead of walking each parent via reflection.
-func sameRouteStatus(a, b *routing.RouteResult) bool {
-	return a != nil && a.Route == b.Route && a.Generation == b.Generation &&
-		a.ResolvedRefs == b.ResolvedRefs && slices.EqualFunc(a.Parents, b.Parents, func(x, y routing.ParentResult) bool {
-		return maps.Equal(x.Backends, y.Backends) && x.Accepted == y.Accepted && slices.Equal(x.Ports, y.Ports) &&
-			slices.Equal(x.Conflicted, y.Conflicted) && routing.SameParent(x.Ref, y.Ref, a.Route.Namespace)
-	})
-}
-
 // SnapshotApplied takes each applied snapshot: it queues objects whose
-// desired status changed, and routes waiting for an acknowledgement.
+// desired status changed.
 func (w *Writer) SnapshotApplied(prev, next *routing.Snapshot) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -101,7 +90,7 @@ func (w *Writer) SnapshotApplied(prev, next *routing.Snapshot) {
 		prev = &routing.Snapshot{}
 	}
 	for k, r := range next.Routes {
-		if !sameRouteStatus(prev.Routes[k], r) {
+		if !reflect.DeepEqual(prev.Routes[k], r) {
 			w.queue.Add(statusKey{kindRoute, k})
 		}
 	}
@@ -124,9 +113,6 @@ func (w *Writer) SnapshotApplied(prev, next *routing.Snapshot) {
 		if !prev.Classes[k] {
 			w.queue.Add(statusKey{kindClass, types.NamespacedName{Name: k}})
 		}
-	}
-	for k := range w.pending {
-		w.queue.Add(statusKey{kindRoute, k})
 	}
 }
 
@@ -155,7 +141,7 @@ func (w *Writer) Run(ctx context.Context) {
 		workqueue.NewTypedItemExponentialFailureRateLimiter[statusKey](50*time.Millisecond, 10*time.Second),
 		workqueue.TypedRateLimitingQueueConfig[statusKey]{Name: "status"})
 	w.acks.reset()
-	w.logged = nil
+	w.logged = map[statusKey]metav1.StatusReason{}
 
 	w.mu.Lock()
 	w.queue = q
@@ -309,9 +295,6 @@ func (w *Writer) next(ctx context.Context, q workqueue.TypedRateLimitingInterfac
 		if !apierrors.IsConflict(err) && ctx.Err() == nil {
 			reason := apierrors.ReasonForError(err)
 			if prev, ok := w.logged[k]; !ok || prev != reason {
-				if w.logged == nil {
-					w.logged = make(map[statusKey]metav1.StatusReason)
-				}
 				w.logged[k] = reason
 				w.Log.Error("writing status", "kind", [...]string{"route", "gateway", "class"}[k.kind], "object", k.String(), "err", err)
 			}
@@ -344,18 +327,6 @@ func setCondition(conds *[]metav1.Condition, t string, ok bool, reason, msg stri
 		s = metav1.ConditionTrue
 	}
 	meta.SetStatusCondition(conds, metav1.Condition{Type: t, Status: s, Reason: reason, Message: truncate(msg), ObservedGeneration: gen})
-}
-
-// sortConditions puts conditions in a stable order, so an unchanged status
-// compares equal.
-func sortConditions(cs []metav1.Condition, order []string) {
-	idx := func(t string) int {
-		if i := slices.Index(order, t); i >= 0 {
-			return i
-		}
-		return len(order)
-	}
-	slices.SortStableFunc(cs, func(a, b metav1.Condition) int { return idx(a.Type) - idx(b.Type) })
 }
 
 // patchStatus writes obj's status over base with optimistic concurrency. It

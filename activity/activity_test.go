@@ -38,7 +38,7 @@ var ref = routing.RouteRef{Namespace: "t", Name: "r", UID: "u"}
 
 // cluster returns a fake API server holding the route of ref.
 func cluster(interval *metav1.Duration) client.WithWatch {
-	r := &gatewayv1alpha1.MinecraftRoute{Namespace: "t", Name: "r", UID: "u",
+	r := &gatewayv1alpha1.MinecraftRoute{Namespace: "t", Name: "r", UID: "u", Generation: 1,
 		Spec: gatewayv1alpha1.MinecraftRouteSpec{ActivityReportInterval: interval}}
 	return fake.NewClientBuilder().WithScheme(scheme()).WithObjects(r).WithStatusSubresource(r).Build()
 }
@@ -311,8 +311,10 @@ func TestHangingRoutes(t *testing.T) {
 func TestActivity(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := cluster(&metav1.Duration{Duration: 30 * time.Second})
-		snap := &routing.Snapshot{Bindings: map[types.NamespacedName]*routing.Binding{
-			ref.NamespacedName: {Route: ref, ActivityInterval: 30 * time.Second}}}
+		snap := &routing.Snapshot{
+			Routes: map[types.NamespacedName]*routing.RouteResult{ref.NamespacedName: {Generation: 1}},
+			Bindings: map[types.NamespacedName]*routing.Binding{
+				ref.NamespacedName: {Route: ref, ActivityInterval: 30 * time.Second}}}
 		start := time.Now()
 		a := replica(t, c)
 		a.Sync(snap)
@@ -355,35 +357,20 @@ func TestActivity(t *testing.T) {
 
 // TestActivityAfterTheListenerMoved: a replica that lost a route's listener
 // keeps reporting the sessions that survived (also those counted later) at
-// the route's current interval, reports nothing once they ended, and bound
+// the route's interval, reports nothing once they ended, and bound
 // again reports after the other replicas' reports.
 func TestActivityAfterTheListenerMoved(t *testing.T) {
-	reported := func(t *testing.T, c client.Client) {
-		var r gatewayv1alpha1.MinecraftRoute
-		if err := c.Get(t.Context(), ref.NamespacedName, &r); err != nil {
-			t.Fatal(err)
-		}
-		if r.Status.Activity == nil {
-			t.Fatal("missing activity before rebind")
-		}
-		r.Status.Activity.ReportSequence = 50
-		if err := c.Status().Update(t.Context(), &r); err != nil {
-			t.Fatal(err)
-		}
-	}
 	for _, tc := range []struct {
 		name         string
 		countedAfter bool
-		// update changes the route after the move; a snapshot follows,
-		// which binds the route again with rebind.
-		update func(*testing.T, client.Client)
+		// rebind binds the route again after another replica reported.
 		rebind bool
 		// report is reportSequence after two ticks.
 		report int64
 	}{
 		{name: "counted before the move"},
 		{name: "counted after the move", countedAfter: true},
-		{name: "bound again after other replicas reported", update: reported, rebind: true, report: 52},
+		{name: "bound again after other replicas reported", rebind: true, report: 52},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -394,7 +381,9 @@ func TestActivityAfterTheListenerMoved(t *testing.T) {
 					if act := status(t, c).Activity; act != nil {
 						b.ReportSequence = act.ReportSequence
 					}
-					return &routing.Snapshot{Bindings: map[types.NamespacedName]*routing.Binding{ref.NamespacedName: b}}
+					return &routing.Snapshot{
+						Routes:   map[types.NamespacedName]*routing.RouteResult{ref.NamespacedName: {Generation: 1}},
+						Bindings: map[types.NamespacedName]*routing.Binding{ref.NamespacedName: b}}
 				}
 				a := replica(t, c)
 				a.Sync(bound())
@@ -404,13 +393,19 @@ func TestActivityAfterTheListenerMoved(t *testing.T) {
 				}
 				synctest.Sleep(time.Second)
 				a.Sync(&routing.Snapshot{})
-				if tc.update != nil {
-					tc.update(t, c)
-					next := &routing.Snapshot{}
-					if tc.rebind {
-						next = bound()
+				if tc.rebind {
+					var r gatewayv1alpha1.MinecraftRoute
+					if err := c.Get(t.Context(), ref.NamespacedName, &r); err != nil {
+						t.Fatal(err)
 					}
-					a.Sync(next)
+					if r.Status.Activity == nil {
+						t.Fatal("missing activity before rebind")
+					}
+					r.Status.Activity.ReportSequence = 50
+					if err := c.Status().Update(t.Context(), &r); err != nil {
+						t.Fatal(err)
+					}
+					a.Sync(bound())
 				}
 				synctest.Sleep(time.Second)
 				if tc.countedAfter {

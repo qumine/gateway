@@ -134,7 +134,6 @@ func New(cfg *rest.Config, o Options, log *slog.Logger) (*Gateway, error) {
 		Client: api.cached, Cache: api.cache, APIReader: api.direct,
 		Namespace: o.LeaseNamespace, Identity: o.Identity, PodUID: o.PodUID, Scope: scope,
 		LeaseDuration: o.ReplicaLeaseDuration, RenewInterval: o.ReplicaRenewInterval,
-		Binds:              g.dp.Binds,
 		UnreportedActivity: g.counters.UnreportedActivity,
 		Dataplane:          g.dp, Builds: g.watcher, Log: log.With("logger", "replica"),
 	})
