@@ -121,11 +121,16 @@ func TestReplicaStopsServingWhenLeaseExpires(t *testing.T) {
 		b := &builds{}
 		stop := start(t, New(Options{Client: c, APIReader: withListRV(base, "1"), Cache: base, Namespace: "qumine-system",
 			Identity: "pod-a", Scope: ScopeFor(nil), LeaseDuration: 20 * time.Second, RenewInterval: 5 * time.Second,
-			Dataplane: dp, Builds: b, Log: slog.New(slog.DiscardHandler)}))
+			Dataplane: dp, Builds: b, UnreportedActivity: func() string { return "u" }, Log: slog.New(slog.DiscardHandler)}))
 
 		synctest.Wait()
 		if !dp.Serving() {
 			t.Fatal("not serving after the first renewal")
+		}
+		var lease coordinationv1.Lease
+		key := types.NamespacedName{Namespace: "qumine-system", Name: LeaseName("pod-a")}
+		if err := base.Get(t.Context(), key, &lease); err != nil || lease.Annotations[AnnotationActivity] != "u" {
+			t.Errorf("unreported activity on the Lease = %q, %v; want u", lease.Annotations[AnnotationActivity], err)
 		}
 		// Renewals at 0s, 5s and 10s succeed, from 15s on they fail. The
 		// replica stops a second before the lease duration has passed since

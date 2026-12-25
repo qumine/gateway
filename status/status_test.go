@@ -512,6 +512,34 @@ func TestStatusLeavesReplacedObjects(t *testing.T) {
 	}
 }
 
+// TestStatusLeavesNewerRoutes: results of an older generation, or of a
+// deleted route of the same name, are not written at the route's generation.
+func TestStatusLeavesNewerRoutes(t *testing.T) {
+	ns := gwapiv1.Namespace("infra")
+	route := gatewayv1alpha1.MinecraftRoute{Namespace: "t", Name: "r", UID: "u", Generation: 2,
+		Spec: gatewayv1alpha1.MinecraftRouteSpec{ParentRefs: []gwapiv1.ParentReference{{Namespace: &ns, Name: "a"}}}}
+	key := client.ObjectKeyFromObject(&route)
+	api := fake.NewClientBuilder().WithScheme(scheme()).WithObjects(&route).WithStatusSubresource(&route).Build()
+	for name, ref := range map[string]routing.RouteResult{
+		"older generation": {Route: routing.RouteRef{NamespacedName: key, UID: "u"}, Generation: 1},
+		"another UID":      {Route: routing.RouteRef{NamespacedName: key, UID: "old"}, Generation: 2},
+	} {
+		ref.Parents = []routing.ParentResult{{Ref: route.Spec.ParentRefs[0]}}
+		dp := dataplane.New(dataplane.Options{Log: slog.New(slog.DiscardHandler)})
+		dp.Apply(&routing.Snapshot{Routes: map[types.NamespacedName]*routing.RouteResult{key: &ref}})
+		w := &Writer{Client: api, Cache: readCache{Reader: api}, APIReader: api, Dataplane: dp, Log: slog.New(slog.DiscardHandler),
+			Options: routing.Options{ControllerName: gatewayv1alpha1.ControllerName}, pending: map[types.NamespacedName]bool{}}
+		w.acks.reset()
+		if _, err := w.syncRoute(t.Context(), key); err != nil {
+			t.Fatal(err)
+		}
+		var got gatewayv1alpha1.MinecraftRoute
+		if err := api.Get(t.Context(), key, &got); err != nil || len(got.Status.Parents) != 0 {
+			t.Errorf("%s: parents = %+v, %v; want none", name, got.Status.Parents, err)
+		}
+	}
+}
+
 // readCache serves a cache's reads from a client; nothing else is used.
 type readCache struct {
 	cache.Cache

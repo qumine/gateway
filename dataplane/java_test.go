@@ -409,27 +409,34 @@ func TestStateAfterTheDial(t *testing.T) {
 			}
 		})
 	})
-	t.Run("a rollout replaces the dialed endpoint", func(t *testing.T) {
-		synctest.Test(t, func(t *testing.T) {
-			backend := new(mctest.Backend)
-			r := &fakeRouter{b: map[string]*routing.Binding{"play.example.com": binding("srv", true)}}
-			j := NewJava(r, JavaOptions{Hooks: &fakeHooks{}, Log: slog.New(slog.DiscardHandler), Dial: func(ctx context.Context, address string) (net.Conn, error) {
-				replaced := binding("srv", true)
-				replaced.Backend.Endpoints = []netip.AddrPort{netip.MustParseAddrPort("10.0.0.9:25565")}
-				r.set("play.example.com", replaced)
-				return backend.Dial(ctx, address)
-			}})
-			if msg, err := mctest.Join(connect(t.Context(), t, j), "play.example.com"); err != nil || msg != "Starting.\nTry again soon." {
-				t.Errorf("disconnect = %q, %v; want the route's message", msg, err)
-			}
-			synctest.Wait()
-			for _, rec := range backend.Received() {
-				if len(rec.Bytes) != 0 {
-					t.Errorf("the replaced endpoint received %q", rec.Bytes)
+	for name, change := range map[string]func(*routing.Binding){
+		"a rollout replaces the dialed endpoint": func(b *routing.Binding) {
+			b.Backend.Endpoints = []netip.AddrPort{netip.MustParseAddrPort("10.0.0.9:25565")}
+		},
+		"the route is recreated during the dial": func(b *routing.Binding) { b.Route.UID = "new" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				backend := new(mctest.Backend)
+				r := &fakeRouter{b: map[string]*routing.Binding{"play.example.com": binding("srv", true)}}
+				j := NewJava(r, JavaOptions{Hooks: &fakeHooks{}, Log: slog.New(slog.DiscardHandler), Dial: func(ctx context.Context, address string) (net.Conn, error) {
+					replaced := binding("srv", true)
+					change(replaced)
+					r.set("play.example.com", replaced)
+					return backend.Dial(ctx, address)
+				}})
+				if msg, err := mctest.Join(connect(t.Context(), t, j), "play.example.com"); err != nil || msg != "Starting.\nTry again soon." {
+					t.Errorf("disconnect = %q, %v; want the route's message", msg, err)
 				}
-			}
+				synctest.Wait()
+				for _, rec := range backend.Received() {
+					if len(rec.Bytes) != 0 {
+						t.Errorf("the dialed endpoint received %q", rec.Bytes)
+					}
+				}
+			})
 		})
-	})
+	}
 	t.Run("the route asks for a PROXY header during the dial", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			backend := new(mctest.Backend)

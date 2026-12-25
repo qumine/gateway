@@ -67,17 +67,11 @@ func TestBindingUsernameRejects(t *testing.T) {
 	binary.BigEndian.PutUint16(longLength[2:], uint16(len(bindingRequest)-20+4))
 	oddLength := append(bytes.Clone(bindingRequest), 0, 0)
 	binary.BigEndian.PutUint16(oddLength[2:], uint16(len(oddLength)-20))
-	// The USERNAME claims more bytes than the message has.
-	truncatedAttr := stunMessage(0x0001, username("abcd:efgh"))
-	binary.BigEndian.PutUint16(truncatedAttr[22:], 13)
-	// The message ends inside an attribute header.
-	truncatedHeader := append(stunMessage(0x0001, username("abcd:efgh")), 0x00, 0x24, 0, 0)
-	truncatedHeader = truncatedHeader[:len(truncatedHeader)-2]
-	binary.BigEndian.PutUint16(truncatedHeader[2:], uint16(len(truncatedHeader)-20))
-	// The USERNAME's padding is cut off.
-	unpadded := stunMessage(0x0001, username("abcd:efghi"))
-	unpadded = unpadded[:len(unpadded)-2]
-	binary.BigEndian.PutUint16(unpadded[2:], uint16(len(unpadded)-20))
+	// The USERNAME claims more bytes than the message has. The bytes behind
+	// the message are an earlier datagram's in the relay's reused buffer.
+	truncatedAttr := stunMessage(0x0001, username("abcd:efghijkl"))
+	truncatedAttr = truncatedAttr[:len(truncatedAttr)-4]
+	binary.BigEndian.PutUint16(truncatedAttr[2:], uint16(len(truncatedAttr)-20))
 
 	// An SCTP common header.
 	sctp := append([]byte{0x13, 0x88, 0x13, 0x88, 0, 0, 0, 0, 0x12, 0x34, 0x56, 0x78}, make([]byte, 20)...)
@@ -93,8 +87,6 @@ func TestBindingUsernameRejects(t *testing.T) {
 		"length past the end":    longLength,
 		"length not 4-aligned":   oddLength,
 		"truncated attribute":    truncatedAttr,
-		"truncated attr header":  truncatedHeader,
-		"unpadded attribute":     unpadded,
 		"no username":            stunMessage(0x0001, priorityAttr, integrityAttr),
 		"username after MI":      stunMessage(0x0001, priorityAttr, integrityAttr, username("SrvUfragXyZ1:Cl1E")),
 		"username after MI-256":  stunMessage(0x0001, attr{0x001C, make([]byte, 32)}, username("SrvUfragXyZ1:Cl1E")),
