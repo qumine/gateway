@@ -167,10 +167,7 @@ func assignPorts(gw types.NamespacedName, listeners []*listenerState, ports map[
 }
 
 func listenerHostname(l *gwapiv1.Listener) string {
-	if l.Hostname == nil {
-		return ""
-	}
-	return normalizeHostname(string(*l.Hostname))
+	return string(ptrValue(l.Hostname))
 }
 
 // supportedKinds intersects a listener's allowedRoutes.kinds with RouteKind.

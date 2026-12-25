@@ -115,7 +115,7 @@ var listenerConditionOrder = []string{
 
 func (w *Writer) syncClass(ctx context.Context, name string) error {
 	snap := w.Dataplane.Snapshot()
-	if snap == nil || snap.Classes[name] == nil {
+	if snap == nil || !snap.Classes[name] {
 		return nil
 	}
 	if w.Options.Gateway != nil {

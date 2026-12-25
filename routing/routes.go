@@ -45,10 +45,6 @@ func buildRoute(r *gatewayv1alpha1.MinecraftRoute, in Input, states map[types.Na
 	default:
 		res.ResolvedRefs = Condition{true, string(gwapiv1.RouteReasonResolvedRefs), ""}
 	}
-	hostnames := make([]string, 0, len(r.Spec.Hostnames))
-	for _, h := range r.Spec.Hostnames {
-		hostnames = append(hostnames, normalizeHostname(string(h)))
-	}
 
 	served := false
 	for _, pref := range r.Spec.ParentRefs {
@@ -61,7 +57,7 @@ func buildRoute(r *gatewayv1alpha1.MinecraftRoute, in Input, states map[types.Na
 			continue
 		}
 		pr := ParentResult{Ref: *pref.DeepCopy()}
-		pr.Accepted, pr.Conflicted, pr.Ports = attach(r, hostnames, pref, st, in, b)
+		pr.Accepted, pr.Conflicted, pr.Ports = attach(r, pref, st, in, b)
 		served = served || len(pr.Ports) > 0
 		res.Parents = append(res.Parents, pr)
 	}
@@ -73,13 +69,10 @@ func buildRoute(r *gatewayv1alpha1.MinecraftRoute, in Input, states map[types.Na
 
 // attach attaches a route to the listeners one parentRef selects, claiming
 // its hostnames in their tables. It returns the ports that serve it.
-func attach(r *gatewayv1alpha1.MinecraftRoute, hostnames []string, pref gwapiv1.ParentReference,
+func attach(r *gatewayv1alpha1.MinecraftRoute, pref gwapiv1.ParentReference,
 	st *gatewayState, in Input, b *Binding) (Condition, []gwapiv1.Hostname, []int32) {
 	if !st.res.Accepted.Status && st.res.Accepted.Reason == string(gwapiv1.GatewayReasonUnsupportedAddress) {
 		return Condition{false, string(gwapiv1.RouteReasonNoMatchingParent), "the Gateway is not accepted"}, nil, nil
-	}
-	if pref.Port != nil {
-		return Condition{false, string(gwapiv1.RouteReasonUnsupportedValue), "parentRefs must select listeners by sectionName"}, nil, nil
 	}
 	var candidates []*listenerState
 	for _, ls := range st.listeners {
@@ -125,8 +118,8 @@ func attach(r *gatewayv1alpha1.MinecraftRoute, hostnames []string, pref gwapiv1.
 	var ports []int32
 	for _, ls := range allowed {
 		lh := listenerHostname(ls.spec)
-		for i, h := range hostnames {
-			eff, ok := intersectHostnames(lh, h)
+		for _, h := range r.Spec.Hostnames {
+			eff, ok := intersectHostnames(lh, string(h))
 			if !ok {
 				continue
 			}
@@ -138,8 +131,8 @@ func attach(r *gatewayv1alpha1.MinecraftRoute, hostnames []string, pref gwapiv1.
 			case owner == nil:
 				ls.table.claim(eff, b)
 			case owner != b:
-				if !slices.Contains(conflicted, r.Spec.Hostnames[i]) {
-					conflicted = append(conflicted, r.Spec.Hostnames[i])
+				if !slices.Contains(conflicted, h) {
+					conflicted = append(conflicted, h)
 				}
 				continue
 			}

@@ -24,18 +24,11 @@ type httpServer struct {
 }
 
 func (l httpServer) serve(ctx context.Context) error {
-	done := make(chan error, 1)
-	go func() { done <- l.srv.Serve(l.ln) }()
-	select {
-	case err := <-done:
+	defer context.AfterFunc(ctx, func() { _ = l.srv.Close() })()
+	if err := l.srv.Serve(l.ln); !errors.Is(err, http.ErrServerClosed) {
 		return err
-	case <-ctx.Done():
-		_ = l.srv.Close()
-		if err := <-done; !errors.Is(err, http.ErrServerClosed) {
-			return err
-		}
-		return nil
 	}
+	return nil
 }
 
 func (g *Gateway) listen() ([]httpServer, error) {
@@ -67,7 +60,7 @@ func (g *Gateway) listen() ([]httpServer, error) {
 			}
 			return nil, fmt.Errorf("listening for %s: %w", s.name, err)
 		}
-		out = append(out, httpServer{ln: ln, srv: &http.Server{Handler: s.handler, MaxHeaderBytes: 1 << 20,
+		out = append(out, httpServer{ln: ln, srv: &http.Server{Handler: s.handler,
 			ErrorLog:    slog.NewLogLogger(g.log.With("logger", s.name).Handler(), slog.LevelWarn),
 			IdleTimeout: 90 * time.Second, ReadHeaderTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second}})
 	}
@@ -103,7 +96,6 @@ func (g *Gateway) metricsHandler() http.Handler {
 		}),
 	)
 	return promhttp.HandlerFor(prometheus.Gatherers{ctrlmetrics.Registry, state}, promhttp.HandlerOpts{
-		ErrorHandling:       promhttp.HTTPErrorOnError,
 		ErrorLog:            slog.NewLogLogger(g.log.With("logger", "metrics").Handler(), slog.LevelError),
 		MaxRequestsInFlight: 8,
 		Timeout:             10 * time.Second,

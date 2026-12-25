@@ -34,8 +34,8 @@ var version string
 
 func main() { os.Exit(run()) }
 
-// buildVersion is version, or else the main module's version and the VCS
-// revision from the build information.
+// buildVersion is version, or else the main module's version from the build
+// information.
 func buildVersion() string {
 	if version != "" {
 		return version
@@ -43,11 +43,6 @@ func buildVersion() string {
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
 		return "unknown"
-	}
-	for _, s := range info.Settings {
-		if s.Key == "vcs.revision" {
-			return info.Main.Version + " (" + s.Value + ")"
-		}
 	}
 	return info.Main.Version
 }
@@ -72,14 +67,13 @@ func run() int {
 	// A second signal ends the process at once.
 	context.AfterFunc(ctx, stop)
 
-	log := slog.New(logs.handler(os.Stderr)).With("gateway", o.Gateway, "replica", o.Identity)
+	log := slog.New(logs.handler(os.Stderr, false)).With("gateway", o.Gateway, "replica", o.Identity)
 	slog.SetDefault(log)
-	kube := slog.New(logs.kubernetesHandler(os.Stderr)).With("gateway", o.Gateway, "replica", o.Identity)
+	kube := slog.New(logs.handler(os.Stderr, true)).With("gateway", o.Gateway, "replica", o.Identity)
 	kubeLog := logr.FromSlogHandler(kube.Handler())
 	ctrllog.SetLogger(kubeLog)
 	klog.SetLoggerWithOptions(kubeLog.WithName("klog"), klog.ContextualLogger(true))
-	// The manager's all-runtime collector includes hundreds of series
-	// unrelated to the gateway. Keep the standard Go and process sets.
+	// No controller-runtime manager runs here to register these, so add the standard Go and process sets.
 	ctrlmetrics.Registry.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	setup := log.With("logger", "setup")
 	cfg, err := config.GetConfig()

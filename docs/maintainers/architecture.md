@@ -30,7 +30,7 @@
 
 **Every replica** watches the cluster, builds snapshots and serves connections from its own cache. A new snapshot takes effect atomically for new connections. Sockets open and close at runtime as listeners change. Existing Java connections and Bedrock media sessions survive configuration changes. Voice checks the active snapshot on every packet.
 
-Each watcher keeps the validation results for up to 4,096 distinct Java icons from its last snapshot. It keys both valid and invalid results by the SHA-256 digest of the complete data URI. Changed icons and cache misses go through the same PNG checks as a standalone `routing.Build`. The watcher still rebuilds every binding and computes the route watermark on every pass.
+Each watcher keeps the validation results, valid and invalid, for the Java icons in its last snapshot. Changed icons and cache misses go through the same PNG checks as a standalone `routing.Build`. The watcher still rebuilds every binding and computes the route watermark on every pass.
 
 **One elected replica** writes the status of routes, Gateways and GatewayClasses. It runs its own election loop (client-go `leaderelection` on the Lease `qumine-gateway-<scope hash>`), not a controller-runtime manager's, because losing that election exits the process and would drop every player.
 

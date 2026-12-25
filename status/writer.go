@@ -120,8 +120,8 @@ func (w *Writer) SnapshotApplied(prev, next *routing.Snapshot) {
 			w.queue.Add(statusKey{kindClass, types.NamespacedName{Name: g.Class}})
 		}
 	}
-	for k, c := range next.Classes {
-		if !reflect.DeepEqual(prev.Classes[k], c) {
+	for k := range next.Classes {
+		if !prev.Classes[k] {
 			w.queue.Add(statusKey{kindClass, types.NamespacedName{Name: k}})
 		}
 	}

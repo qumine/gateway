@@ -93,7 +93,7 @@ func parse(command string, args []string) (query, error) {
 	}
 	q.opts = routing.Options{ControllerName: api.ControllerName, Gateway: scope, Bedrock: *bedrock}
 	q.joinWaitCap = o.BedrockJoinWaitTimeout
-	q.wakePolicy = cmp.Or(o.BedrockWakePolicy, dataplane.OnJoin)
+	q.wakePolicy = o.BedrockWakePolicy
 	switch strings.ToLower(*protocol) {
 	case "java":
 		q.protocol = api.ListenerProtocol
@@ -215,8 +215,7 @@ func (q query) predict(in routing.Input) prediction {
 			d.Result = "unavailable"
 		}
 		for _, parent := range s.Routes[b.Route.NamespacedName].Parents {
-			gw, _ := routing.ParentGateway(parent.Ref, r.Namespace)
-			if gw == p.Gateway && slices.Contains(parent.Ports, q.port) && (parent.Ref.SectionName == nil || *parent.Ref.SectionName == listener.Name) {
+			if slices.Contains(parent.Ports, q.port) && (parent.Ref.SectionName == nil || *parent.Ref.SectionName == listener.Name) {
 				d.Parents = append(d.Parents, observedParent(r, parent.Ref))
 			}
 		}

@@ -30,7 +30,7 @@ type Snapshot struct {
 	Bindings map[types.NamespacedName]*Binding
 	// Classes, Gateways and Routes hold the desired status of the objects
 	// this gateway serves: routes with a parent Gateway served here.
-	Classes  map[string]*ClassResult
+	Classes  map[string]bool
 	Gateways map[types.NamespacedName]*GatewayResult
 	Routes   map[types.NamespacedName]*RouteResult
 
@@ -91,7 +91,7 @@ func (t *ListenerTable) lookup(host string) (*Binding, string) {
 		}
 		rest = rest[i+1:]
 		if b := t.wildcard[rest]; b != nil {
-			return b, rest
+			return b, "*." + rest
 		}
 	}
 }
@@ -101,7 +101,7 @@ const maxHostname = 253
 // Lookup returns the route serving host on a port, or nil. The listener
 // with the most specific matching hostname decides, as in Gateway API.
 func (s *Snapshot) Lookup(k int32, host string) *Binding {
-	_, b, _ := s.lookup(k, host)
+	_, b, _ := s.LookupListener(k, host)
 	return b
 }
 
@@ -109,15 +109,6 @@ func (s *Snapshot) Lookup(k int32, host string) *Binding {
 // for host. A less specific listener never gets a second chance.
 // The pattern is the effective route hostname after listener intersection.
 func (s *Snapshot) LookupListener(k int32, host string) (*ListenerTable, *Binding, string) {
-	t, b, pattern := s.lookup(k, host)
-	if b != nil && pattern != host {
-		pattern = "*." + pattern
-	}
-	return t, b, pattern
-}
-
-// Return the bare suffix for wildcard matches to keep Lookup allocation-free.
-func (s *Snapshot) lookup(k int32, host string) (*ListenerTable, *Binding, string) {
 	if s == nil || host == "" || len(host) > maxHostname {
 		return nil, nil, ""
 	}
@@ -152,11 +143,11 @@ type Binding struct {
 	ReportSequence int64
 }
 
-// VoicePaired reports whether voice control endpoint i has both a media
-// target and a ready Java endpoint at the same address.
+// VoicePaired reports whether a ready Java endpoint shares the address of
+// voice control endpoint i.
 func (b *Binding) VoicePaired(i int) bool {
 	addr := b.Voice.Endpoints[i].Addr()
-	return i < len(b.Voice.Media) && b.Voice.Media[i].Addr() == addr && slices.ContainsFunc(b.Backend.Endpoints, func(a netip.AddrPort) bool { return a.Addr() == addr })
+	return slices.ContainsFunc(b.Backend.Endpoints, func(a netip.AddrPort) bool { return a.Addr() == addr })
 }
 
 // Backend is a route's backend Service port, resolved to the ready
@@ -169,11 +160,6 @@ type Backend struct {
 	// Media holds, for a paired backend, the UDP target of each endpoint
 	// at the same index; nil for a Java backend.
 	Media []netip.AddrPort
-}
-
-// ClassResult tracks the generation used to compute GatewayClass status.
-type ClassResult struct {
-	Generation int64
 }
 
 // GatewayResult includes rejected listeners so the writer can report conflicts even without a socket.

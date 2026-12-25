@@ -74,9 +74,7 @@ func servicePorts(svc *corev1.Service, port int32) (tcp, udp *corev1.ServicePort
 // have every port asked for.
 func readyEndpoints(svc *corev1.Service, endpointSlices []discoveryv1.EndpointSlice, tcp, udp *corev1.ServicePort) (endpoints, media []netip.AddrPort) {
 	type pair struct{ tcp, udp netip.AddrPort }
-	// Most worlds have a single ready game Pod. Keep that pair on the stack.
-	pairs := make([]pair, 0, 1)
-	seen := map[netip.AddrPort]bool{}
+	var pairs []pair
 	for i := range endpointSlices {
 		slice := &endpointSlices[i]
 		if slice.AddressType != discoveryv1.AddressTypeIPv4 && slice.AddressType != discoveryv1.AddressTypeIPv6 ||
@@ -106,16 +104,11 @@ func readyEndpoints(svc *corev1.Service, endpointSlices []discoveryv1.EndpointSl
 			if udp != nil {
 				p.udp = netip.AddrPortFrom(addr, uint16(udpTarget))
 			}
-			if len(pairs) > 0 {
-				if p.tcp == pairs[0].tcp || seen[p.tcp] {
-					continue
-				}
-				seen[p.tcp] = true
-			}
 			pairs = append(pairs, p)
 		}
 	}
-	slices.SortFunc(pairs, func(a, b pair) int { return a.tcp.Compare(b.tcp) })
+	slices.SortStableFunc(pairs, func(a, b pair) int { return a.tcp.Compare(b.tcp) })
+	pairs = slices.CompactFunc(pairs, func(a, b pair) bool { return a.tcp == b.tcp })
 	for _, p := range pairs {
 		endpoints = append(endpoints, p.tcp)
 		if udp != nil {

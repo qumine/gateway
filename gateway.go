@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/netip"
 	"path/filepath"
 	"sync"
 
@@ -40,8 +39,6 @@ import (
 	"github.com/qumine/gateway/status"
 )
 
-// writeFailures counts the counter and status writes logged as failed, and
-// the status writer's failed watches.
 var writeFailures = prometheus.NewCounterVec(prometheus.CounterOpts{
 	Name: "qumine_gateway_status_write_failures_total",
 	Help: "Status writes that failed, by kind: counters (wake requests and activity), status (the elected replica's route, Gateway and GatewayClass status) or watch (the elected replica could not start watching for status).",
@@ -93,10 +90,6 @@ func New(cfg *rest.Config, o Options, log *slog.Logger) (*Gateway, error) {
 		return nil, err
 	}
 
-	advertise := make([]netip.Addr, 0, len(o.BedrockAdvertiseAddresses))
-	for _, a := range o.BedrockAdvertiseAddresses {
-		advertise = append(advertise, a.Unmap())
-	}
 	g := &Gateway{opts: o, cache: api.cache, log: log}
 	var signaling *tls.Config
 	if dir := o.BedrockTLSDir; dir != "" {
@@ -122,13 +115,13 @@ func New(cfg *rest.Config, o Options, log *slog.Logger) (*Gateway, error) {
 		Bedrock: dataplane.BedrockOptions{
 			TLSConfig:       signaling,
 			JoinWaitTimeout: o.BedrockJoinWaitTimeout,
-			WakePolicy:      o.BedrockWakePolicy, AdvertiseAddresses: advertise, AdvertisePort: uint16(o.BedrockAdvertisePort),
+			WakePolicy:      o.BedrockWakePolicy, AdvertiseAddresses: o.BedrockAdvertiseAddresses, AdvertisePort: uint16(o.BedrockAdvertisePort),
 			RequestTimeout: o.HandshakeTimeout, DialTimeout: o.DialTimeout,
 			MaxSessions: o.BedrockMaxSessions, MaxSessionsPerIP: o.BedrockMaxSessionsPerIP, CountDelay: o.CountDelay, Dial: o.Dial, Hooks: g.counters,
 			Log: log.With("logger", "bedrock"),
 		},
 		Log: log.With("logger", "dataplane")})
-	opts := routing.Options{ControllerName: gatewayv1alpha1.ControllerName, Gateway: gateway, Bedrock: len(advertise) > 0}
+	opts := routing.Options{ControllerName: gatewayv1alpha1.ControllerName, Gateway: gateway, Bedrock: len(o.BedrockAdvertiseAddresses) > 0}
 	g.writer = &status.Writer{
 		Client: api.cached, Cache: api.cache, APIReader: api.direct, Options: opts,
 		LeaseName: replica.LeaseName(o.Identity),

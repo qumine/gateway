@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -186,7 +185,6 @@ func TestMinecraftRouteStatus(t *testing.T) {
 	}
 }
 
-// object parses a YAML manifest.
 func object(t *testing.T, manifest string) *unstructured.Unstructured {
 	t.Helper()
 	u := &unstructured.Unstructured{}
@@ -214,34 +212,17 @@ func mustCreate(t *testing.T, u *unstructured.Unstructured) *unstructured.Unstru
 	if err := k8s.Create(t.Context(), u); err != nil {
 		t.Fatalf("expected %s to be accepted, got: %v", u.GetName(), err)
 	}
-	deleteWhenDone(t, u)
+	t.Cleanup(func() { _ = k8s.Delete(context.Background(), u) })
 	return u
 }
 
-// deleteWhenDone deletes obj when the test ends. t.Context() is canceled
-// before cleanups run, so the delete gets its own bounded context.
-func deleteWhenDone(t *testing.T, obj client.Object) {
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_ = k8s.Delete(ctx, obj)
-	})
-}
-
 // expectRejected asserts that creating u fails as Invalid with a message
-// containing each of wants.
-func expectRejected(t *testing.T, u *unstructured.Unstructured, wants ...string) {
+// containing want.
+func expectRejected(t *testing.T, u *unstructured.Unstructured, want string) {
 	t.Helper()
-	err := k8s.Create(t.Context(), u)
-	if err == nil {
-		_ = k8s.Delete(t.Context(), u)
-	}
-	for _, want := range wants {
-		expectInvalid(t, err, want)
-	}
+	expectInvalid(t, k8s.Create(t.Context(), u), want)
 }
 
-// expectInvalid asserts that err is an Invalid error whose message contains want.
 func expectInvalid(t *testing.T, err error, want string) {
 	t.Helper()
 	if err == nil {
@@ -255,22 +236,13 @@ func expectInvalid(t *testing.T, err error, want string) {
 	}
 }
 
-// refetch reads the stored version of u.
-func refetch(t *testing.T, u *unstructured.Unstructured) *unstructured.Unstructured {
-	t.Helper()
-	fresh := &unstructured.Unstructured{}
-	fresh.SetGroupVersionKind(u.GroupVersionKind())
-	if err := k8s.Get(t.Context(), client.ObjectKeyFromObject(u), fresh); err != nil {
-		t.Fatalf("reading %s: %v", u.GetName(), err)
-	}
-	return fresh
-}
-
 // mutateStatus applies f to the stored version of u and updates its status
 // subresource.
 func mutateStatus(t *testing.T, u *unstructured.Unstructured, f func(obj map[string]any)) error {
 	t.Helper()
-	fresh := refetch(t, u)
+	fresh := &unstructured.Unstructured{}
+	fresh.SetGroupVersionKind(u.GroupVersionKind())
+	get(t, u, fresh)
 	f(fresh.Object)
 	return k8s.Status().Update(t.Context(), fresh)
 }
@@ -282,16 +254,15 @@ func set(obj map[string]any, value any, path ...string) {
 	}
 }
 
-// remove deletes a nested field.
 func remove(obj map[string]any, path ...string) {
 	unstructured.RemoveNestedField(obj, path...)
 }
 
-// get reads an object into a typed struct, which also checks that the Go
+// get reads the stored version of u. A typed into also checks that the Go
 // types round-trip what the API server stored.
 func get(t *testing.T, u *unstructured.Unstructured, into client.Object) {
 	t.Helper()
 	if err := k8s.Get(t.Context(), client.ObjectKeyFromObject(u), into); err != nil {
-		t.Fatalf("reading typed object: %v", err)
+		t.Fatalf("reading %s: %v", u.GetName(), err)
 	}
 }

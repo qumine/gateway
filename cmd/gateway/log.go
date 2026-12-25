@@ -12,8 +12,8 @@ import (
 	"time"
 )
 
-// logFlags are the gateway's --zap-* flags, kept from when it logged
-// through zap and applied to a log/slog handler.
+// logFlags are --zap-* flags with controller-runtime's names and values,
+// applied to a log/slog handler.
 type logFlags struct {
 	devel        bool
 	encoder      string
@@ -37,14 +37,10 @@ func (l *logFlags) bind(fs *flag.FlagSet) {
 	fs.Func("zap-log-level", "Zap Level to configure the verbosity of logging. Can be one of 'debug', 'info', 'error', 'panic'"+
 		" or any integer value > 0 which corresponds to custom debug levels of increasing verbosity", func(v string) error {
 		if level, ok := levels[strings.ToLower(v)]; ok {
-			if level == slog.LevelDebug {
-				level = -1
-			}
 			l.level = &level
 			return nil
 		}
-		// Verbosity n is logr's V(n), slog's level -n; debug lines show
-		// from 1 on, as they did with zap.
+		// Verbosity n is logr's V(n), slog's level -n.
 		n, err := strconv.Atoi(v)
 		if err != nil || n <= 0 {
 			return fmt.Errorf("invalid log level \"%s\"", v)
@@ -55,7 +51,7 @@ func (l *logFlags) bind(fs *flag.FlagSet) {
 	})
 	fs.Func("zap-stacktrace-level", "Zap Level at and above which stacktraces are captured (one of 'info', 'error', 'panic').", func(v string) error {
 		level, ok := levels[strings.ToLower(v)]
-		if !ok || level == slog.LevelDebug {
+		if !ok || level < slog.LevelInfo {
 			return fmt.Errorf("invalid stacktrace level \"%s\"", v)
 		}
 		l.stacktrace = &level
@@ -74,7 +70,7 @@ func (l *logFlags) bind(fs *flag.FlagSet) {
 const levelPanic = slog.LevelError + 4
 
 var levels = map[string]slog.Level{
-	"debug": slog.LevelDebug, "info": slog.LevelInfo, "error": slog.LevelError, "panic": levelPanic,
+	"debug": -1, "info": slog.LevelInfo, "error": slog.LevelError, "panic": levelPanic,
 }
 
 var timeEncodings = map[string]func(time.Time) slog.Value{
@@ -89,29 +85,18 @@ var timeEncodings = map[string]func(time.Time) slog.Value{
 // handler writes JSON, or text with --zap-devel or --zap-encoder=console,
 // at info or debug with --zap-devel, and adds a stack trace from error on,
 // or warning with --zap-devel.
-func (l logFlags) handler(w io.Writer) slog.Handler {
-	// Gateway Debug starts at verbosity 1. logr maps V(n) to -n, so
-	// clamping the shared level would turn V(1) into V(4) for Kubernetes.
-	if l.level != nil && *l.level < slog.LevelInfo {
-		l.level = new(min(slog.LevelDebug, *l.level))
-	}
-	return l.buildHandler(w)
-}
-
-func (l logFlags) kubernetesHandler(w io.Writer) slog.Handler {
-	if l.level == nil && l.devel {
-		l.level = new(slog.Level(-1))
-	}
-	return l.buildHandler(w)
-}
-
-func (l logFlags) buildHandler(w io.Writer) slog.Handler {
+func (l logFlags) handler(w io.Writer, kubernetes bool) slog.Handler {
 	level, stacktrace, encoder := slog.LevelInfo, slog.LevelError, "json"
 	if l.devel {
-		level, stacktrace, encoder = slog.LevelDebug, slog.LevelWarn, "console"
+		level, stacktrace, encoder = -1, slog.LevelWarn, "console"
 	}
 	if l.level != nil {
 		level = *l.level
+	}
+	// Gateway Debug starts at verbosity 1. logr maps V(n) to -n, so
+	// clamping the shared level would turn V(1) into V(4) for Kubernetes.
+	if !kubernetes && level < slog.LevelInfo {
+		level = min(slog.LevelDebug, level)
 	}
 	if l.stacktrace != nil {
 		stacktrace = *l.stacktrace

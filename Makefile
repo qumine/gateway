@@ -18,7 +18,7 @@ GENERATED := $(CHART)/crds $(CHART)/files ':(glob)api/gateway/**/zz_generated.*.
 .PHONY: all generate manifests vet lint test test-compat verify gateway-build gateway-image gateway-run gateway-deploy bundle goreleaser release-snapshot
 all: generate manifests vet test
 generate:
-	go tool controller-gen object:headerFile=api/hack/boilerplate.go.txt paths=./api/gateway/...
+	go tool controller-gen object paths=./api/gateway/...
 manifests:
 	go tool controller-gen crd paths=./api/gateway/... output:crd:artifacts:config=$(CHART)/crds
 	go tool controller-gen rbac:roleName=qumine-gateway paths=. output:rbac:artifacts:config=config/rbac
