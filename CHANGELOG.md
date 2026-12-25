@@ -10,6 +10,7 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ### Fixed
 
+- Shared voice keeps working on a stopping replica until its last Java session ends. It used to go silent at once for players whose voice traffic still reached that replica.
 - A Bedrock join whose offer stalls or arrives incomplete now gets a `400` instead of an empty `200`.
 - A replica started with a custom `--replica-name` or `--lease-namespace` keeps its Lease. Kubernetes used to delete it repeatedly, which stopped new connections each time.
 - The debug line `no route` now names the hostname the Java player asked for, without its connection properties.

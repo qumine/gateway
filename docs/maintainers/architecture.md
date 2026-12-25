@@ -28,7 +28,7 @@
 | `cmd/gateway` | The gateway binary: flags and logging |
 | `cmd/qumine-gateway` | The diagnostics CLI |
 
-**Every replica** watches the cluster, builds snapshots and serves connections from its own cache. A new snapshot takes effect atomically for new connections. Sockets open and close at runtime as listeners change. Existing Java connections and Bedrock media sessions survive configuration changes. Voice checks the active snapshot on every packet.
+**Every replica** watches the cluster, builds snapshots and serves connections from its own cache. A new snapshot takes effect atomically for new connections. Sockets open and close at runtime as listeners change. Existing Java connections and Bedrock media sessions survive configuration changes. Voice checks the active snapshot on every packet, also while a stopping replica drains.
 
 Each watcher keeps the validation results, valid and invalid, for the Java icons in its last snapshot. Changed icons and cache misses go through the same PNG checks as a standalone `routing.Build`. The watcher still rebuilds every binding and computes the route watermark on every pass.
 
@@ -55,7 +55,7 @@ For each connection:
    - It increments `activeSequence` as soon as its first connection counts and at each tick while it holds counted connections.
    - It increments `activeSequence` once more, at once, when its last counted connection closes.
    - A replica that no longer serves the route (its listener was removed or moved) keeps incrementing `activeSequence` for the counted connections it still holds, also those that became counted after the move, while the route asks for activity and at its current interval, but no longer `reportSequence`.
-7. **Shutdown.** While open connections drain (`--shutdown-timeout`), the replica counts them as a replica that no longer serves their routes. Then it writes what is still owed, best effort, within 5 seconds after the last wake folded into a 10-second window is due: up to eight writes at a time, at most four of them for routes whose writes time out, failed writes retried, and writes refused with a client error other than a timeout, throttling or a conflict dropped. Serving ends before the drain, and with it new wakes, and the replica deletes its Lease (within 5 seconds), so after a drain of 10 seconds or more this takes at most 5 seconds, and the whole stop at most `--shutdown-timeout` + 10s after SIGTERM. The elected replica releases its election Lease meanwhile, within `--leader-elect-renew-deadline`.
+7. **Shutdown.** While open connections drain (`--shutdown-timeout`), the replica counts them as a replica that no longer serves their routes. Then it writes what is still owed, best effort, within 5 seconds after the last wake folded into a 10-second window is due: up to eight writes at a time, at most four of them for routes whose writes time out, failed writes retried, and writes refused with a client error other than a timeout, throttling or a conflict dropped. Voice keeps its sockets and follows new snapshots until the drain ends, because a load balancer keeps sending known UDP clients to a Pod until it is gone. Serving ends before the drain, and with it new wakes, and the replica deletes its Lease (within 5 seconds), so after a drain of 10 seconds or more this takes at most 5 seconds, and the whole stop at most `--shutdown-timeout` + 10s after SIGTERM. The elected replica releases its election Lease meanwhile, within `--leader-elect-renew-deadline`.
 
 ## Simple Voice Chat data plane
 

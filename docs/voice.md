@@ -64,7 +64,7 @@ kubectl -n games get endpointslices -l kubernetes.io/service-name=survival-serve
 
 ## How a session moves
 
-Each Gateway replica learns player registrations from ready bridges. A hostname selects which routes attach to a listener. Voice packets carry an ID instead of a hostname. Gateway drops unknown or conflicting IDs. A new registration can take a moment to arrive. Drain, loss of readiness or a changed client address can interrupt audio.
+Each Gateway replica learns player registrations from ready bridges. A hostname selects which routes attach to a listener. Voice packets carry an ID instead of a hostname. Gateway drops unknown or conflicting IDs. A new registration can take a moment to arrive. Route drain, loss of readiness or a changed client address can interrupt audio. A stopping Gateway Pod keeps relaying voice while its Java sessions drain.
 
 ## Compatibility
 

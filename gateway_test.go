@@ -563,6 +563,79 @@ func TestSecondDeployment(t *testing.T) {
 	}
 }
 
+// TestVoiceOutlivesServing: a replica that stops keeps its voice socket after
+// its listeners closed and its Lease went, until the last session ended.
+func TestVoiceOutlivesServing(t *testing.T) {
+	needEnvtest(t)
+	t.Parallel()
+	d := startDeployment(t, func(o *Options) { o.ShutdownTimeout = time.Minute })
+	voice := javaListener("voice", freePort())
+	voice.Protocol = gatewayv1alpha1.ListenerProtocolVoice
+	voiceAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(int(voice.Port)))
+	voiceClosed := func() error {
+		pc, err := net.ListenPacket("udp", voiceAddr)
+		if err == nil {
+			_ = pc.Close()
+		}
+		return err
+	}
+	var gw gwapiv1.Gateway
+	if err := k8s.Get(ctx, d.gateway, &gw); err != nil {
+		t.Fatal(err)
+	}
+	gw.Spec.Listeners = append(gw.Spec.Listeners, voice)
+	if err := k8s.Update(ctx, &gw); err != nil {
+		t.Fatal(err)
+	}
+	name := unique("voice-drain")
+	host := name + ".example.com"
+	createBackend(t, name, mctest.NewBackend(t))
+	createRoute(t, name, []string{host}, withParents(parentRef(d.gateway.Name, listener)))
+	eventually(t, "the route and the voice listener", func() error {
+		if voiceClosed() == nil {
+			return errors.New("the voice socket is closed")
+		}
+		res, err := ping(d.addr, host)
+		if err == nil && res.Status.Description.Text != mctest.BackendMOTD {
+			err = fmt.Errorf("status = %+v", res.Status)
+		}
+		return err
+	})
+	session, err := mctest.Dial(d.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	login := append(mctest.Handshake(host, 767, minecraft.IntentLogin), mctest.LoginStart("x", [16]byte{})...)
+	if _, err := session.Write(login); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadFull(session, make([]byte, len(login))); err != nil {
+		t.Fatal(err)
+	}
+
+	stopped := make(chan struct{})
+	go func() { defer close(stopped); d.stop() }()
+	eventually(t, "the listener closed and the Lease deleted", func() error {
+		if c, err := net.Dial("tcp", d.addr); err == nil {
+			_ = c.Close()
+			return errors.New("the listener is open")
+		}
+		if err := k8s.Get(ctx, d.lease, new(coordinationv1.Lease)); !apierrors.IsNotFound(err) {
+			return fmt.Errorf("the Lease remains: %v", err)
+		}
+		return nil
+	})
+	if voiceClosed() == nil {
+		t.Error("the voice socket closed while a session drains")
+	}
+	_ = session.Close()
+	<-stopped
+	if err := voiceClosed(); err != nil {
+		t.Errorf("the voice socket outlived the drain: %v", err)
+	}
+}
+
 // countedConnections reads qumine_gateway_counted_connections, which every
 // gateway in the test process shares.
 func countedConnections(t *testing.T) float64 {

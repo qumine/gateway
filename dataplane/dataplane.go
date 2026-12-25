@@ -48,6 +48,8 @@ type Dataplane struct {
 	// servingUntil is when lookups stop routing, the replica's Lease
 	// deadline; nil while not serving.
 	servingUntil atomic.Pointer[time.Time]
+	// draining is set for a shutdown: voice then outlives serving.
+	draining atomic.Bool
 	// binds is what Run published last (Binds).
 	binds atomic.Pointer[map[int32]error]
 
@@ -140,6 +142,10 @@ func (d *Dataplane) SetServing(until time.Time) {
 	signal(d.wake)
 }
 
+// KeepVoice announces a shutdown. Call it before serving ends for good: voice
+// then keeps its sockets until Run returns, where a lapse would close them.
+func (d *Dataplane) KeepVoice() { d.draining.Store(true) }
+
 func signal(c chan struct{}) {
 	select {
 	case c <- struct{}{}:
@@ -168,7 +174,8 @@ type run struct {
 // Run keeps the sockets matching the snapshot while serving until ctx is
 // cancelled, closing them at the serving deadline and retrying failed
 // binds. Then it closes the sockets and waits up to ShutdownTimeout for open
-// connections and relay sessions, and closes those still open.
+// connections and relay sessions, and closes those still open. Voice keeps
+// its socket and follows new snapshots until that wait ends.
 func (d *Dataplane) Run(ctx context.Context) error {
 	hard, abort := context.WithCancel(context.WithoutCancel(ctx))
 	defer abort()
@@ -197,23 +204,50 @@ func (d *Dataplane) Run(ctx context.Context) error {
 		}
 		select {
 		case <-ctx.Done():
-			d.servingUntil.Store(nil)
-			for k, sock := range rs.sockets {
-				d.closeSocket(rs, k, sock)
-			}
-			rs.accepts.Wait() // no connection or session starts after this
-			grace := time.AfterFunc(d.opts.ShutdownTimeout, abort)
-			rs.conns.Wait()
-			grace.Stop()
-			rs.relays.Wait()
-			if n := rs.cut.Load(); n > 0 {
-				d.opts.Log.Warn("forced connections closed at shutdown", "connections", n)
-			}
+			d.drain(rs, abort)
 			return nil
 		case <-d.wake:
 		case <-retry.C:
 		case <-deadline.C:
 		}
+	}
+}
+
+// drain ends serving, waits up to ShutdownTimeout for the open connections
+// and calls abort to end those left. A load balancer keeps sending the voice
+// packets of known clients here until the Pod is gone, so voice stops last.
+func (d *Dataplane) drain(rs *run, abort context.CancelFunc) {
+	d.draining.Store(true)
+	d.servingUntil.Store(nil)
+	for k, sock := range rs.sockets {
+		if sock.voice == nil {
+			d.closeSocket(rs, k, sock)
+		}
+	}
+	rs.accepts.Wait() // no connection or session starts after this
+	grace := time.AfterFunc(d.opts.ShutdownTimeout, abort)
+	ended := make(chan struct{})
+	go func() {
+		rs.conns.Wait()
+		close(ended)
+	}()
+	for open := true; open; {
+		select {
+		case <-ended:
+			open = false
+		case <-d.wake:
+			updateVoice(rs, d.Snapshot())
+		}
+	}
+	grace.Stop()
+	for k, sock := range rs.sockets {
+		if sock.voice != nil {
+			d.closeSocket(rs, k, sock)
+		}
+	}
+	rs.relays.Wait()
+	if n := rs.cut.Load(); n > 0 {
+		d.opts.Log.Warn("forced connections closed at shutdown", "connections", n)
 	}
 }
 
@@ -228,8 +262,12 @@ func (d *Dataplane) reconcile(rs *run, serving bool) (changed bool) {
 			want[k] = p.Protocol
 		}
 	}
+	draining := !serving && d.draining.Load()
+	if draining {
+		updateVoice(rs, s)
+	}
 	for k, sock := range rs.sockets {
-		if want[k] != sock.protocol {
+		if want[k] != sock.protocol && (sock.voice == nil || !draining) {
 			d.closeSocket(rs, k, sock)
 			delete(rs.sockets, k)
 			changed = true
@@ -280,6 +318,15 @@ func (d *Dataplane) reconcile(rs *run, serving bool) (changed bool) {
 	return changed
 }
 
+// updateVoice applies a snapshot to the voice sockets that outlive serving.
+func updateVoice(rs *run, s *routing.Snapshot) {
+	for _, sock := range rs.sockets {
+		if sock.voice != nil && s != nil {
+			sock.voice.update(s)
+		}
+	}
+}
+
 func (d *Dataplane) openSocket(rs *run, k int32, proto gwapiv1.ProtocolType) (*socket, error) {
 	addr := net.JoinHostPort(d.opts.BindAddress, strconv.Itoa(int(k)))
 	switch proto {
@@ -290,7 +337,7 @@ func (d *Dataplane) openSocket(rs *run, k int32, proto gwapiv1.ProtocolType) (*s
 		if err != nil {
 			return nil, err
 		}
-		v := newVoiceRelay(rs.ctx, conn, d, k)
+		v := newVoiceRelay(rs.hard, conn, d, k)
 		rs.relays.Go(v.run)
 		return &socket{protocol: proto, voice: v}, nil
 	default:
@@ -353,8 +400,8 @@ func (d *Dataplane) openBedrock(rs *run, k int32, addr string) (*socket, error) 
 	return &socket{protocol: gatewayv1alpha1.ListenerProtocolBedrock, ln: ln, shutdownHTTP: shutdown, relay: r}, nil
 }
 
-// Voice subscriptions stop immediately. Java streams and Bedrock sessions
-// can drain until the hard deadline.
+// Voice stops at once, which is why drain closes it last. Java streams and
+// Bedrock sessions can drain until the hard deadline.
 func (d *Dataplane) closeSocket(rs *run, k int32, sock *socket) {
 	if sock.voice != nil {
 		sock.voice.stop()

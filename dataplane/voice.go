@@ -106,8 +106,9 @@ func availableVoice(b *routing.Binding, port int32) bool {
 
 // Recheck the active snapshot on both directions, including during a
 // lease lapse, a drain, or route deletion and recreation under the same name.
+// A replica that shuts down no longer serves but relays until Run stops it.
 func (v *voiceRelay) current(p *voicePeer) bool {
-	if !v.dp.Serving() || v.ctx.Err() != nil {
+	if !v.dp.Serving() && !v.dp.draining.Load() || v.ctx.Err() != nil {
 		return false
 	}
 	b := v.dp.Snapshot().Bindings[p.target.route.NamespacedName]
