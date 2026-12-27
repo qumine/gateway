@@ -4,6 +4,8 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+## 0.6.0 — 2026-12-27
+
 ### Added
 
 - Players on Minecraft 1.3 to 1.6 can join. Gateway routes them by the hostname they typed, wakes a sleeping server and counts their sessions. It used to close these connections.
@@ -12,6 +14,11 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 ### Fixed
 
 - A long message no longer breaks the server list of Minecraft 1.6. Those clients reject an answer over 256 characters, so Gateway shortens the message.
+
+### Upgrade notes
+
+- No chart value, CRD or permission changes since 0.5.1. A rolling upgrade keeps existing connections, as usual.
+- In `connections_total`, pings without a hostname now count as `legacy_answered` instead of `closed`.
 
 ## 0.5.1 — 2026-12-25
 
