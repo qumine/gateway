@@ -183,6 +183,10 @@ func (b *Backend) handle(c net.Conn, rec *Received) {
 		_, _ = c.Write(minecraft.LegacyKickPacket(p, BackendMOTD))
 		return
 	}
+	if head, _ := r.Peek(1); len(head) > 0 && head[0] == minecraft.LegacyLoginByte {
+		echo(c, r, nil)
+		return
+	}
 	raw, payload, err := minecraft.ReadFrame(r, minecraft.MaxHandshake)
 	if err != nil {
 		return
@@ -213,8 +217,12 @@ func (b *Backend) handle(c net.Conn, rec *Received) {
 			}
 		}
 	}
-	// Logins: echo everything back, handshake included.
-	_, _ = c.Write(raw)
+	echo(c, r, raw)
+}
+
+// echo answers a login with everything the client sends, from read on.
+func echo(c net.Conn, r io.Reader, read []byte) {
+	_, _ = c.Write(read)
 	_, _ = io.Copy(c, r)
 	if cw, ok := c.(interface{ CloseWrite() error }); ok {
 		_ = cw.CloseWrite()

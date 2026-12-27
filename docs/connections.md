@@ -4,7 +4,9 @@ Route updates apply to new connections. Existing Java connections and establishe
 
 ## Java
 
-Gateway accepts the Java 1.7+ handshake layout with status, login or transfer intent. The address limit is 4096 bytes including properties and mod-loader suffixes. A legacy 1.6 ping carries a hostname and can reach a backend or get the unavailable message. Older pings without a hostname, malformed input and unknown hosts close the connection.
+Gateway accepts the Java 1.7+ handshake layout with status, login or transfer intent. The address limit is 4096 bytes including properties and mod-loader suffixes. Malformed input and unknown hosts close the connection.
+
+[Minecraft 1.3 to 1.6](#minecraft-13-to-16) uses other packets, which Gateway routes by hostname too.
 
 - The handshake timeout defaults to 10s. Gateway tries up to two ready endpoints starting at random, with a 5s dial timeout each. After dialing, it rechecks the route identity, drain state and endpoint readiness before replaying the original bytes.
 - With `proxyProtocol: V2`, Gateway prepends the client's source and destination addresses. To receive these addresses from a trusted load balancer, configure [incoming PROXY v2](helm.md#incoming-proxy-v2) separately. A clean half-close allows the other direction 30s to finish.
@@ -12,6 +14,19 @@ Gateway accepts the Java 1.7+ handshake layout with status, login or transfer in
 - Each replica shares [Java limits](flags.md#connections-and-shutdown) across listeners. A pending slot covers handshake reading, backend dialing and handshake replay, or the local reply and close. Forwarded sessions and admitted holds release the slot. Players waiting on the same route and endpoints share one slot per readiness probe. If no slot is available, the probe retries on the next tick. At capacity, Gateway closes new sockets before reading a hostname or requesting a wake. Existing sessions continue.
 - Drained, missing or unreachable backends use the [unavailable settings](routes.md#unavailable-response). Status reports the client's protocol, zero online players, the configured capacity (default zero), message and optional icon. Logins and transfers can request a wake. [Holds](hold.md) default to a maximum of 1,000 per replica. A join over a hold limit gets the retry message and can still request a wake.
 - Activity detection expects an encryption response within 16 plain client frames, each at most 32 KiB. Do not rely on it for offline-mode login.
+
+### Minecraft 1.3 to 1.6
+
+| Client | Join | Server list |
+| --- | --- | --- |
+| 1.6 | Routed by hostname | The server's own status, or the unavailable message |
+| 1.3 to 1.5 | Routed by hostname | `Join to play`, the same for every server |
+| 1.2 and earlier | Connection closed | `Join to play`, the same for every server |
+
+- The login names the hostname the player typed, or the target of an SRV record, which clients follow since 1.3. No extra DNS record or port is needed.
+- The ping before 1.6 has no hostname. Clients from 1.4 show the version of another release in red, but can join.
+- A join to an unavailable server can wake it and gets the message. These clients can't be [held](hold.md), so the player joins again.
+- Messages are one line of at most 256 characters, including the status fields.
 
 ## Bedrock
 

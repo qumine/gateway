@@ -49,14 +49,32 @@ func statusRequest() []byte { return minecraft.Frame(0x00, nil) }
 
 func pingRequest(payload [8]byte) []byte { return minecraft.Frame(0x01, payload[:]) }
 
+func appendUTF16(b []byte, s string) []byte {
+	for _, u := range utf16.Encode([]rune(s)) {
+		b = binary.BigEndian.AppendUint16(b, u)
+	}
+	return b
+}
+
+// LegacyLogin is the first packet of a login from 1.3 to 1.6.
+func LegacyLogin(protocol byte, name, host string) []byte {
+	out := []byte{0x02, protocol}
+	for _, s := range []string{name, host} {
+		out = binary.BigEndian.AppendUint16(out, uint16(len(utf16.Encode([]rune(s)))))
+		out = appendUTF16(out, s)
+	}
+	return binary.BigEndian.AppendUint32(out, 25565)
+}
+
+// LegacyKeyResponse is a legacy client's second packet, with a 128-byte
+// shared secret and verify token.
+func LegacyKeyResponse() []byte {
+	key := append([]byte{0, 128}, make([]byte, 128)...)
+	return append(append([]byte{0xFC}, key...), key...)
+}
+
 // LegacyPing16 is a 1.6 legacy server list ping.
 func LegacyPing16(protocol byte, host string, port int32) []byte {
-	appendUTF16 := func(b []byte, s string) []byte {
-		for _, u := range utf16.Encode([]rune(s)) {
-			b = binary.BigEndian.AppendUint16(b, u)
-		}
-		return b
-	}
 	const channel = "MC|PingHost"
 	out := binary.BigEndian.AppendUint16([]byte{0xFE, 0x01, 0xFA}, uint16(len(channel)))
 	out = appendUTF16(out, channel)

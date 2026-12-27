@@ -64,7 +64,11 @@ func (j *pendingJava) proxy(hard context.Context, log *slog.Logger, client net.C
 	var err error
 	if login {
 		var encrypted bool
-		encrypted, err = minecraft.FollowLogin(backend, br)
+		if head[0] == minecraft.LegacyLoginByte {
+			encrypted, err = minecraft.FollowLegacyLogin(br)
+		} else {
+			encrypted, err = minecraft.FollowLogin(backend, br)
+		}
 		if encrypted {
 			count.start()
 		}

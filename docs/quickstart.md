@@ -98,7 +98,7 @@ Use `localhost` exactly. Entering `127.0.0.1` will not match this route. Press C
 
 ## Java Edition compatibility
 
-- **Running server.** Gateway routes by hostname for any client that uses the Java 1.7+ handshake format, including unknown protocol numbers. The backend must understand the client version. Gateway forwards the original bytes without translating them.
+- **Running server.** Gateway routes by hostname for any client that uses the Java 1.7+ handshake format, including unknown protocol numbers, and for [Minecraft 1.3 to 1.6](connections.md#minecraft-13-to-16). The backend must understand the client version. Gateway forwards the original bytes without translating them.
 - **Sleeping server.** With wake-on-join and holding enabled, [supported clients](hold.md#who-is-held) can wait through startup and reconnect automatically. Other compatible clients can still wake the server and get a message to rejoin. Checking the Java server list never wakes it.
 
 ## Clean up
