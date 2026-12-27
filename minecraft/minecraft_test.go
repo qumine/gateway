@@ -142,6 +142,47 @@ func TestLegacyPing(t *testing.T) {
 	}
 }
 
+// legacyLogin15 is the first packet a 1.5.2 client sends to join.
+var legacyLogin15, _ = hex.DecodeString("023d" + "0005" + "00530074006500760065" + "0005" + "0041002e0069006f002e" + "000063dd") // protocol 61, "Steve", "A.io.", 25565
+
+func TestReadLegacyLogin(t *testing.T) {
+	raw, host, err := ReadLegacyLogin(bytes.NewReader(append(bytes.Clone(legacyLogin15), 0xFC)))
+	if err != nil || host != "a.io" || !bytes.Equal(raw, legacyLogin15) {
+		t.Errorf("raw = %x, host = %q, %v", raw, host, err)
+	}
+	for i := range legacyLogin15 {
+		if _, _, err := ReadLegacyLogin(bytes.NewReader(legacyLogin15[:i])); err == nil {
+			t.Errorf("a prefix of %d bytes was accepted", i)
+		}
+	}
+	long := bytes.Clone(legacyLogin15)
+	long[14] = 1 // a hostname of 261 characters
+	// 1.2 sends one string, "name;host:port".
+	for name, b := range map[string][]byte{"long hostname": long, "1.2": append([]byte{0x02, 0x00}, legacyLogin15[2:]...)} {
+		if _, _, err := ReadLegacyLogin(bytes.NewReader(b)); !errors.Is(err, errMalformed) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// Legacy clients drop the connection over a longer kick, and need all six
+// fields of a status.
+func TestLegacyKicksFit(t *testing.T) {
+	long := strings.Repeat("é\n", 300)
+	for name, b := range map[string][]byte{
+		"status": LegacyKickPacket(LegacyPing{HasHost: true, ProtocolVersion: 78}, long),
+		"login":  LegacyDisconnectPacket(long),
+	} {
+		text := decodeUTF16(b[3:])
+		if n := int(binary.BigEndian.Uint16(b[1:])); n != 256 || len(b) != 3+2*n || strings.Contains(text, "\n") {
+			t.Errorf("%s: %d characters in %d bytes: %q", name, n, len(b), text)
+		}
+		if name == "status" && len(strings.Split(text, "\x00")) != 6 {
+			t.Errorf("status fields = %q", text)
+		}
+	}
+}
+
 // The typed response in the proxy tests cannot distinguish omitted
 // player counts from explicit zeros in the server list.
 func TestUnavailableStatusPacket(t *testing.T) {
@@ -253,6 +294,7 @@ func FuzzParse(f *testing.F) {
 		{LegacyPingByte},
 		{LegacyPingByte, 0x01},
 		legacyPing16,
+		legacyLogin15,
 		StatusResponsePacket(UnavailableStatus(767, "§7Sleeping <zzz>\n§8Join")),
 		LoginDisconnectPacket("Starting.\nTry again soon."),
 	} {
@@ -261,6 +303,9 @@ func FuzzParse(f *testing.F) {
 	f.Fuzz(func(t *testing.T, b []byte) {
 		StartsHandshake(b)
 		_, _ = ParseLegacyPing(b)
+		if raw, _, err := ReadLegacyLogin(bytes.NewReader(b)); err == nil && !bytes.HasPrefix(b, raw) {
+			t.Fatalf("legacy login %x was read as %x", b, raw)
+		}
 		_, _ = ParseHandshake(b)
 		_, _ = ParseLoginStart(b)
 		ParseStatusRequest(b)

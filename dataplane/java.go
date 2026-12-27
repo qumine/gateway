@@ -147,6 +147,10 @@ func (j *pendingJava) serveConn(ctx, hard context.Context, conn net.Conn, port i
 		}
 		_ = conn.SetReadDeadline(deadline)
 	}
+	if first[0] == minecraft.LegacyLoginByte {
+		j.serveLegacyLogin(ctx, hard, log, conn, br, port)
+		return
+	}
 	raw, payload, err := minecraft.ReadFrame(br, minecraft.MaxHandshake)
 	if err != nil {
 		log.LogAttrs(ctx, slog.LevelDebug, "reading handshake", slog.Int("port", int(port)))
@@ -280,7 +284,9 @@ func (j *pendingJava) unavailable(ctx context.Context, log *slog.Logger, conn ne
 }
 
 // serveLegacy answers a pre-1.7 server list ping, read until the deadline
-// already set on conn. Only the 1.6 form names a hostname.
+// already set on conn. Only the 1.6 form names a hostname. The others get
+// the same answer for every server, since a client without one shows the
+// server as unreachable.
 func (j *pendingJava) serveLegacy(ctx, hard context.Context, log *slog.Logger, conn net.Conn, br *bufio.Reader, port int32) {
 	buf := make([]byte, 0, minecraft.MaxLegacyPing)
 	for len(buf) < cap(buf) {
@@ -292,7 +298,12 @@ func (j *pendingJava) serveLegacy(ctx, hard context.Context, log *slog.Logger, c
 	}
 	p, _ := minecraft.ParseLegacyPing(buf)
 	if !p.HasHost {
-		recordHandshake("legacy", resultClosed)
+		result := resultClosed
+		_ = conn.SetWriteDeadline(time.Now().Add(j.opts.HandshakeTimeout))
+		if _, err := conn.Write(minecraft.HostlessStatusPacket(buf)); err == nil {
+			result = resultLegacy
+		}
+		recordHandshake("legacy", result)
 		closeGracefully(conn, br)
 		return
 	}
@@ -322,6 +333,44 @@ func (j *pendingJava) serveLegacy(ctx, hard context.Context, log *slog.Logger, c
 		}
 	}
 	recordHandshake("legacy", result)
+	closeGracefully(conn, br)
+}
+
+// serveLegacyLogin routes a login from Minecraft 1.3 to 1.6 by the hostname
+// in its first packet. These clients cannot be held or transferred.
+func (j *pendingJava) serveLegacyLogin(ctx, hard context.Context, log *slog.Logger, conn net.Conn, br *bufio.Reader, port int32) {
+	raw, host, err := minecraft.ReadLegacyLogin(br)
+	if err != nil {
+		log.LogAttrs(ctx, slog.LevelDebug, "reading legacy login", slog.Int("port", int(port)), slog.Any("err", err))
+		recordHandshake("unknown", resultMalformed)
+		return
+	}
+	b, serving := j.router.Route(port, host)
+	if !serving || b == nil {
+		log.LogAttrs(ctx, slog.LevelDebug, "no route", slog.Int("port", int(port)), slog.String("host", host), slog.Bool("serving", serving))
+		recordHandshake("login", resultNoRoute)
+		closeGracefully(conn, br)
+		return
+	}
+	backend, b, _ := j.forward(ctx, port, host, b)
+	switch {
+	case backend != nil:
+		recordHandshake("login", resultProxied)
+		j.proxy(hard, log, conn, br, backend, raw, true, b)
+		return
+	case b == nil:
+		recordHandshake("login", resultNoRoute)
+	case b.Unavailable == nil:
+		recordHandshake("login", resultClosed)
+	default:
+		recordHandshake("login", resultUnavailable)
+		if b.Unavailable.WakeOnJoin {
+			wakes["java_login"].Inc()
+			j.opts.Hooks.WakeRequested(b.Route)
+		}
+		_ = conn.SetWriteDeadline(time.Now().Add(j.opts.HandshakeTimeout))
+		_, _ = conn.Write(minecraft.LegacyDisconnectPacket(disconnectMessage(b, true)))
+	}
 	closeGracefully(conn, br)
 }
 

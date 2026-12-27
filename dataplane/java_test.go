@@ -480,9 +480,50 @@ func TestMalformedAndSlowClients(t *testing.T) {
 	})
 }
 
+func TestLegacyLogin(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		quiet := binding("quiet", false)
+		quiet.Unavailable = nil
+		r := &fakeRouter{b: map[string]*routing.Binding{"up.example.com": binding("up", true), "asleep.example.com": binding("asleep", false), "quiet.example.com": quiet}}
+		hooks := &fakeHooks{}
+		backend := new(mctest.Backend)
+		j := NewJava(r, JavaOptions{Hooks: hooks, Dial: backend.Dial, Log: slog.New(slog.DiscardHandler)})
+
+		// The hostname of an SRV record's target ends with a dot. The
+		// backend sees the login exactly as the client sent it.
+		player := connect(t.Context(), t, j)
+		login := mctest.LegacyLogin(61, "Steve", "Up.example.com.")
+		msg := append(bytes.Clone(login), mctest.LegacyKeyResponse()...)
+		go func() { _, _ = player.Write(msg) }()
+		echo := make([]byte, len(msg))
+		if _, err := io.ReadFull(player, echo); err != nil || !bytes.Equal(echo, msg) {
+			t.Fatalf("echoed %x, %v; want %x", echo, err, msg)
+		}
+		synctest.Sleep(time.Minute)
+		if _, n, a := hooks.get(); n != 1 || a != 1 {
+			t.Errorf("counted %d, active %d; want the player's connection", n, a)
+		}
+		_ = player.Close()
+
+		for host, want := range map[string][]byte{
+			"asleep.example.com":  minecraft.LegacyDisconnectPacket("Starting. Try again soon."),
+			"quiet.example.com":   nil,
+			"unknown.example.com": nil,
+		} {
+			c := connect(t.Context(), t, j)
+			go func() { _, _ = c.Write(mctest.LegacyLogin(78, "Steve", host)) }()
+			if got, _ := io.ReadAll(c); !bytes.Equal(got, want) {
+				t.Errorf("%s answered %q, want %q", host, got, want)
+			}
+		}
+		if wakes, n, a := hooks.get(); wakes != 1 || n != 1 || a != 0 {
+			t.Errorf("wakes = %d, counted = %d, active = %d; want one wake, and the player gone", wakes, n, a)
+		}
+	})
+}
+
 func TestLegacyPing(t *testing.T) {
-	checkIncrease(t, connections[resultLegacy], 1)
-	checkIncrease(t, connections[resultClosed], 2)
+	checkIncrease(t, connections[resultLegacy], 3)
 	checkIncrease(t, connections[resultProxied], 1)
 	synctest.Test(t, func(t *testing.T) {
 		r := &fakeRouter{b: map[string]*routing.Binding{"up.example.com": binding("up", true), "asleep.example.com": binding("asleep", false)}}
@@ -501,11 +542,15 @@ func TestLegacyPing(t *testing.T) {
 		if got := answer(mctest.LegacyPing16(78, "asleep.example.com", 25565)); !bytes.Equal(got, minecraft.LegacyKickPacket(ping16, "§7Sleeping\n§8Join to wake me up")) {
 			t.Errorf("unavailable legacy ping answered with %x, want the route's MOTD", got)
 		}
-		// Beta and 1.4 pings have no routing hostname.
-		for _, ping := range [][]byte{{0xfe}, {0xfe, 0x01}} {
+		// Pings before 1.6 have no routing hostname and get one answer for
+		// every server, before the client gives up after three seconds.
+		for ping, want := range map[string]string{
+			"\xfe":     "Join to play. Live status needs Minecraft 1.6.§0§0",
+			"\xfe\x01": "§1\x0061\x00Join to play\x00Join to play. Live status needs Minecraft 1.6.\x000\x000",
+		} {
 			start := time.Now()
-			if got := answer(ping); len(got) != 0 || time.Since(start) != time.Second {
-				t.Errorf("legacy ping %x answered with %x after %v, want closed after a second", ping, got, time.Since(start))
+			if got := answer([]byte(ping)); !bytes.Equal(got, minecraft.LegacyDisconnectPacket(want)) || time.Since(start) != time.Second {
+				t.Errorf("legacy ping %x answered with %q after %v", ping, got, time.Since(start))
 			}
 		}
 		if wakes, _, _ := hooks.get(); wakes != 0 {

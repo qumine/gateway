@@ -4,6 +4,15 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+### Added
+
+- Players on Minecraft 1.3 to 1.6 can join. Gateway routes them by the hostname they typed, wakes a sleeping server and counts their sessions. It used to close these connections.
+- The server list of Minecraft 1.5 and earlier shows `Join to play` for every server. Its ping names no hostname, so the real status can't be shown. It used to show the server as unreachable.
+
+### Fixed
+
+- A long message no longer breaks the server list of Minecraft 1.6. Those clients reject an answer over 256 characters, so Gateway shortens the message.
+
 ## 0.5.1 — 2026-12-25
 
 ### Changed
