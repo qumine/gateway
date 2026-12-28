@@ -30,6 +30,10 @@ To add a guide, register its source, slug and navigation label and description i
 
 The `Docs` check in [Pull Request](../.github/workflows/pull-request.yml) verifies the generated HTML and links. On `main`, [Dev Release](../.github/workflows/dev-release.yml) deploys `site/dist/` to [gateway.qumine.io](https://gateway.qumine.io/) through GitHub Pages. Documentation updates ship independently of Gateway releases.
 
+## Analytics
+
+[analytics.mjs](analytics.mjs) adds our self-hosted [Plausible](https://plausible.io/data-policy) to every page. It counts page views and outbound link clicks without cookies. The script loads only on `gateway.qumine.io`, so local builds send nothing.
+
 ## Artwork
 
 The logos and the daylight and dusk worlds are rendered in Blender Cycles. Block materials use [Vanilla Normals Renewed by Poudingue](https://github.com/Poudingue/Vanilla-Normals-Renewed) and the [CC0 16×16 Block Texture Set by ARoachIFoundOnMyPillow](https://opengameart.org/content/16x16-block-texture-set). The site contains the rendered scenes only.
