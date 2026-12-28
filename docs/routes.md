@@ -28,8 +28,8 @@ Set these fields under `spec.unavailable` on a route you manage yourself. If [Qu
 - `bedrockVersion` (dotted numbers, up to 32 characters) and `bedrockProtocol` (positive integer) must be set together. They are a fallback until a replica has seen a live status for that route UID. Without either, the version is empty and the protocol is zero.
 - `wakeOnJoin` defaults to false. A controller must act on [wake requests](status.md#counters).
 - `bedrockWakePolicy` restricts the Gateway's [wake policy](bedrock.md#wait-for-startup) to `Disabled`, `OnJoin` or `OnDiscovery`. The more restrictive setting wins. Omit it to inherit the Gateway policy.
-- `bedrockJoinWaitTimeout` requests a [Bedrock join wait](bedrock.md#wait-for-startup) of up to 30s. Omit it to fail joins at once while unavailable.
-- `holdTimeout` enables [Java holds](hold.md) for up to 10m.
+- `bedrockJoinWaitTimeout` requests a [Bedrock join wait](bedrock.md#wait-for-startup) longer than zero and up to 30s. Omit it to fail joins at once while unavailable.
+- `holdTimeout` enables [Java holds](hold.md) for a positive duration up to 10m.
 
 This example goes under `spec` on a route with a wake controller. Choose a version pair that matches your Bedrock backend. Ready backends answer with their own status.
 

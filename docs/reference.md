@@ -42,9 +42,9 @@ Compare the route generation with the parent's stored `Programmed` condition. A 
 
 The prediction cannot check listener sockets, replica health or network reachability. It uses separate API reads, so an update in between can skew it.
 
-With `--output json`, read `result`: `noServingListener`, `protocolMismatch`, `noMatchingListener`, `noMatchingRoute`, `unavailable` or `eligible`. A matching route includes backend readiness and parent conditions. A missing condition gives `acknowledged: null`. The report omits endpoint addresses and raw Lease annotations.
+The default output is text. With `--output json`, read `result`: `noServingListener`, `protocolMismatch`, `noMatchingListener`, `noMatchingRoute`, `unavailable` or `eligible`. A matching route includes backend readiness and parent conditions. A missing condition gives `acknowledged: null`. The report omits endpoint addresses and raw Lease annotations.
 
-For a new Bedrock POST, `backend.joinWait` shows the requested timeout, administrator cap, whether waiting is enabled and the effective timeout, after the route's wake restriction. A full gateway can still refuse the wait, and a client may disconnect sooner.
+The report applies the route's wake restriction. For a new Bedrock POST, `backend.joinWait` shows the requested timeout, administrator cap, whether waiting is enabled and the effective timeout. A full gateway can still refuse the wait, and a client may disconnect sooner.
 
 For [Simple Voice Chat](voice.md), the hostname only checks listener attachment. `backend.voice` counts ready TCP/UDP bridge pairs and ready Java endpoints, and `backend.readyEndpoints` counts the pairs that share a ready Java address. A matching pair does not prove a live subscription, a registration or audio delivery. Java can work while the bridge is unavailable.
 

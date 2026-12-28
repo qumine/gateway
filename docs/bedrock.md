@@ -2,7 +2,7 @@
 
 You need a Bedrock client on 26.60 or later, a compatible backend and a load balancer that delivers both TCP and UDP to **one replica**. Older clients use RakNet discovery, which carries no hostname, so Gateway cannot route them.
 
-[Enable the Bedrock listener](helm.md#bedrock-and-upgrades), point your DNS names at the Gateway and open **TCP and UDP 19132** on the same address. Then apply the one route below that matches your backend, with your own hostnames and Service names.
+[Enable the Bedrock listener](helm.md#bedrock-and-upgrades), point your DNS names at the Gateway and open **TCP and UDP 19132** (the default port) on the same address. Then apply the one route below that matches your backend, with your own hostnames and Service names.
 
 Bedrock clients join over [NetherNet](https://mojang.github.io/bedrock-protocol-docs/guides/nether-net-onboarding-guide/). The server list sends `GET /v1/join` and a join sends `POST /v1/join/{networkId}`. Gateway routes both by HTTP Host, which must match the TLS SNI when HTTPS is enabled. It puts its own UDP address in the answer and relays the encrypted game traffic to the selected backend. The backend authenticates the player.
 
@@ -49,9 +49,9 @@ With [QuMine Operator](https://operator.qumine.io/docs/bedrock/#connecting-throu
 
 ## Wait for startup
 
-A sleeping server keeps its route. If the route sets `wakeOnJoin`, a join wakes the world and returns 503 at once, so the player joins again after startup. The wake policy decides which requests count.
+A sleeping server keeps its route. If the route sets `wakeOnJoin`, Gateway requests a wake when a player joins, and a controller must start the world. By default the player gets a 503 at once and joins again after startup. The wake policy decides which requests count.
 
-| Policy | Wakes on |
+| Policy | Requests a wake on |
 | --- | --- |
 | `OnJoin` (default) | A join POST |
 | `OnDiscovery` | A join POST or a server list refresh, for clients that stop at discovery |

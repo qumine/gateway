@@ -39,7 +39,7 @@ The [packet tests](../../minecraft/hold_test.go) check framed Login Success and 
 
 The `Test Minecraft` job in [Dev Release](../../.github/workflows/dev-release.yml) checks Mojang's latest stable release with the runner's Java 25 on pushes to `main` and weekly. Run Dev Release manually with `all_releases` for the full history. Pull requests use local fixtures.
 
-To run the check yourself, you need Go, curl, Python 3.9+ and Docker. The first command checks the latest release and the second every available report. To use an installed Java 25 instead of Docker, set `QUMINE_REPORT_JAVA` to the absolute path of its `java` executable.
+To run the check yourself from the repository root, you need Go, curl, Python 3.9+ and Docker. The first command checks the latest release and the second every available report. To use an installed Java 25 instead of Docker, set `QUMINE_REPORT_JAVA` to the absolute path of its `java` executable.
 
 ```sh
 hack/hold-packets.sh --latest

@@ -4,7 +4,7 @@ A player can wait on the loading screen while a controller starts the world. Onc
 
 ## Before you start
 
-- Complete the [local Java route](quickstart.md#2-route-your-first-connection) and confirm you can join while the server is ready. Keep the port forward open, since the client connects twice. In production, use a hostname and port that lead back to Gateway.
+- Complete the [local Java route](quickstart.md#2-route-your-first-connection) and confirm you can join while the server is ready, using a [client that can be held](#who-is-held). Keep the port forward open, since the client connects twice. In production, use a hostname and port that lead back to Gateway.
 - Set `accepts-transfers=true` in the backend's `server.properties` and restart it if needed. Keep online authentication enabled.
 - **Automatic startup requires a controller** that watches `status.wakeRequests`, starts the right backend and clears any drain when it is ready. Gateway and the standalone Server chart cannot start a world. To test the hold without a controller, start the backend yourself.
 
@@ -36,7 +36,7 @@ spec:
     holdTimeout: 2m
 ```
 
-Set `holdTimeout` long enough for startup and readiness, up to **10m**. Without it, a join requests a wake and gets the retry message at once. Without `wakeOnJoin`, players wait during a planned startup but don't trigger one.
+Set a positive `holdTimeout` that covers startup and readiness, up to **10m**. Without it, a join requests a wake and gets the retry message at once. Without `wakeOnJoin`, players wait during a planned startup but don't trigger one.
 
 ```sh
 kubectl apply -f survival.yaml

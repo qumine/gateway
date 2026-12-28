@@ -53,7 +53,7 @@ Check the Service selector, port mapping and endpoint readiness. Then check `spe
 
 ## A sleeping server stays asleep
 
-Java server-list pings never request a wake. Set `spec.unavailable.wakeOnJoin`, then join while you watch the wake counter.
+Java server-list pings never request a wake. Check that the route sets `spec.unavailable.wakeOnJoin`, then join while you watch the wake counter.
 
 ```sh
 kubectl -n games get minecraftroute survival -w \

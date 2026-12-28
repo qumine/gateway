@@ -16,7 +16,7 @@ gh release verify-asset "$tag" checksums.txt -R "$repo"
 shasum -a 256 -c checksums.txt
 ```
 
-The second block verifies build provenance with [GitHub artifact attestations](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations). Each artifact must come from the Gateway repository, its release workflow and that exact tag. Sign in to GHCR first. If you know the commit, also pass `--source-digest` with its full SHA.
+The second block verifies build provenance with [GitHub artifact attestations](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations). Each artifact must come from the Gateway repository, its release workflow and that exact tag. Sign in to GHCR for the two `oci://` checks. If you know the commit, also pass `--source-digest` with its full SHA.
 
 ```sh
 verify_gateway() {

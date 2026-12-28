@@ -15,7 +15,7 @@ const pages = {
   'docs/monitoring.md': ['monitoring', 'Logs and metrics', 'Scrape Gateway Pods with Prometheus or VictoriaMetrics, look up metrics and read logs.'],
   'docs/troubleshooting.md': ['troubleshooting', 'Troubleshooting', 'Find out why a player cannot join: address, listener, route status or backend.'],
   'docs/upgrades.md': ['upgrades', 'Upgrades and rollback', 'Update the CRD, roll out a new Gateway release, check joins and roll back.'],
-  'docs/reference.md': ['reference', 'Gateway reference', 'Find the right reference page, or explain how Gateway routes a hostname.'],
+  'docs/reference.md': ['reference', 'Gateway reference', 'Look up chart settings, route fields and connection limits, or check how Gateway routes a hostname.'],
   'docs/routes.md': ['routes', 'MinecraftRoute and listeners', 'Look up route fields, listener protocols, hostname precedence and backend selection.'],
   'docs/status.md': ['status', 'Status and drain', 'Read route conditions, drain a route safely and use wake and activity counters.'],
   'docs/connections.md': ['connections', 'Connections and limits', 'Look up Java, Bedrock and voice connection behavior, timeouts and capacity limits.'],

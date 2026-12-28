@@ -8,7 +8,7 @@ Pushing an SSH-signed tag of the form `vMAJOR.MINOR.PATCH` starts a rehearsal in
 
 ## Release notes and version choice
 
-GoReleaser builds the release notes from the [squash titles](../../CONTRIBUTING.md#commits-and-pull-request-titles) since the previous tag, grouped into breaking changes, security, features, fixes, performance, documentation and maintenance. A breaking change needs the `!` in its title, as in `feat(routing)!: require explicit listener selection`. A footer alone does not show up. The release links to the tagged changelog for migration steps.
+GoReleaser builds the release notes from the [squash titles](../../CONTRIBUTING.md#commits-and-pull-request-titles) since the previous tag, so write them for users. It groups them into breaking changes, security, features, fixes, performance, documentation and maintenance. A breaking change needs the `!` in its title, as in `feat(routing)!: require explicit listener selection`. A footer alone does not show up. The release links to the tagged changelog for migration steps.
 
 Choose the version during review. For a mixed release, use the largest applicable bump. Document upgrade steps in `CHANGELOG.md`.
 
@@ -25,7 +25,7 @@ Choose the version during review. For a mixed release, use the largest applicabl
 3. Run the [contributor checks](../../CONTRIBUTING.md#test-your-changes). Review the chart in `bin/` and confirm that the default image matches the release.
 4. Merge the changes into `main`. Check the commit and passing CI before creating a tag.
 
-If the MinecraftRoute schema changed, check it against hand-written routes and current operator clients. Tell users in the upgrade notes to apply the CRD before upgrading, and keep the upstream Gateway API prerequisites separate from QuMine's own CRD.
+Check the MinecraftRoute schema against hand-written routes and current operator clients. Include instructions for applying the CRD before the controller, and keep the upstream Gateway API prerequisites separate from QuMine's own CRD.
 
 To rehearse locally, run `make release-snapshot` in a clean checkout with Docker, Buildx, jq and shasum. It rebuilds the ignored `dist/` directory, checks both image platforms and the native diagnostics CLI, and verifies checksums for all six CLI archives, the chart and both manifests. It publishes nothing.
 
@@ -96,7 +96,7 @@ Stop on incomplete uploads, missing provenance, changed tags or conflicting cont
 
 After the approved publication succeeds, the **Announce** job posts the first three changelog bullets and a link to all notes. Rehearsals and drafts never announce a release.
 
-Set the repository Actions secret `DISCORD_RELEASE_WEBHOOK` to the channel's Discord webhook URL without a query string or a `/github` suffix. To mention an opt-in role, set the Actions variable `DISCORD_RELEASES_ROLE_ID` to its numeric ID. No other role can be mentioned.
+Set the repository Actions secret `DISCORD_RELEASE_WEBHOOK` to the channel's Discord webhook URL without a query string or a `/github` suffix. To mention an opt-in role, set the Actions variable `DISCORD_RELEASES_ROLE_ID` to its numeric ID. No other role can be mentioned, and Discord permissions still apply.
 
 To test the webhook, run **Release** from **Actions** on `main` with `test_announcement`. This skips every other job, sends a silent card labeled as a test without mentioning the role, and creates no tag or release. Check the delivery step for confirmation.
 

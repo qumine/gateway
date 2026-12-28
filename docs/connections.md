@@ -6,7 +6,7 @@ Route updates apply to new connections. Existing Java connections and establishe
 
 Gateway accepts the Java 1.7+ handshake with status, login or transfer intent, and joins from [Minecraft 1.3 to 1.6](#minecraft-13-to-16). The address can be up to 4096 bytes including properties and mod-loader suffixes. Malformed input and unknown hosts close the connection.
 
-- **Connecting.** A client has 10s to send its handshake. Gateway tries up to two ready endpoints, starting at random, with 5s each to connect. It then rechecks that the route is the same and undrained and the endpoint is still ready before replaying the original bytes. When one side closes cleanly, the other direction has 30s to finish.
+- **Connecting.** By default, a client has 10s to send its handshake. Gateway tries up to two ready endpoints, starting at random, with 5s each to connect by default. It then rechecks that the route is the same and undrained and the endpoint is still ready before replaying the original bytes. When one side closes cleanly, the other direction has 30s to finish.
 - **Outgoing PROXY v2.** With `proxyProtocol: V2` on the route, Gateway sends the client's source and destination addresses to the backend first.
 - **Incoming PROXY v2.** With [trusted CIDRs](helm.md#incoming-proxy-v2) configured, Gateway checks the TCP peer before reading the header. It accepts only a v2 PROXY command with TCP over IPv4 or IPv6 and skips framed TLVs. Untrusted, plain or malformed connections close before they can reach or wake a server. The header and Minecraft handshake share one deadline. The source IP determines hold limits. Routing still uses the Java hostname and listener port.
 - **Pending limit.** Each replica shares its [Java limits](flags.md#connections-and-shutdown) across listeners. A connection uses a pending slot until Gateway forwards it, holds it or answers and closes it. At capacity, Gateway closes new sockets before reading a hostname or requesting a wake. Existing sessions continue. Players waiting on the same route and endpoints share one slot per readiness probe, which retries on the next tick if no slot is free.
@@ -32,8 +32,8 @@ Clients (26.60+) signal over HTTP/1.1 or HTTPS. An SNI that differs from Host gi
 
 | Request | Behavior |
 | --- | --- |
-| `GET /v1/join` | Forwards the backend's status, or answers with the unavailable MOTD, 0/0 players and the last known version, else the [configured pair](routes.md#unavailable-response). Wakes a server only with [`OnDiscovery`](bedrock.md#wait-for-startup) and `wakeOnJoin`. |
-| `POST /v1/join/{networkID}` | Needs one opaque ID segment and `application/sdp`. An invalid path gives 400, an oversized body 413 and another media type 415. An unavailable backend or exhausted capacity gives 503, unless the join can [wait for readiness](bedrock.md#wait-for-startup). |
+| `GET /v1/join` | Forwards the backend's status, or answers with the unavailable MOTD, 0/0 players and the last known version, else the [configured pair](routes.md#unavailable-response). Requests a wake only with [`OnDiscovery`](bedrock.md#wait-for-startup) and `wakeOnJoin`. |
+| `POST /v1/join/{networkID}` | Needs one opaque ID segment and `application/sdp`. An invalid ID gives 400, an oversized body 413 and another media type 415. A session limit gives 503 at once. An unavailable backend gives 503 unless the join can [wait for readiness](bedrock.md#wait-for-startup). |
 | Session setup | Keeps Host and replaces forwarded client address headers with Gateway's own `X-Forwarded-For`. Offers and answers can have at most 200 lines and no NUL. A malformed backend answer gives 502. |
 
 The client then has 30s to connect over UDP to the advertised address. When its first STUN binding request arrives, the hostname must still select the same undrained route with the same ready endpoint pair. Otherwise Gateway drops the pending join and the player must join again.

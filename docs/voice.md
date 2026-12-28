@@ -82,4 +82,4 @@ To roll back:
 
 1. Move affected worlds to working dedicated voice endpoints, or disable voice in them. Update the plugin address and bind settings, restart and verify.
 2. Remove the voice parent and bridge port from each manual route, then remove its bridge configuration. For managed worlds, disable the feature through the Operator.
-3. Disable the shared listener after its last world has moved.
+3. Disable the shared listener only after its last world has moved.

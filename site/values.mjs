@@ -4,7 +4,7 @@ import { parse } from 'yaml';
 const groups = {
   'Image and registry': {
     'image.repository': 'Image path without a tag. For a custom build, change `image.tag` too.',
-    'image.tag': 'Empty uses the chart appVersion. For `latest`, also set `pullPolicy` to `Always`. See [Choosing a release](helm.md#choosing-a-release).',
+    'image.tag': 'Empty uses the chart appVersion. For `latest`, also set `image.pullPolicy` to `Always`. See [Choosing a release](helm.md#choosing-a-release).',
     'image.pullPolicy': '`IfNotPresent`, `Always` or `Never`. Use `Always` for a moving tag.',
     imagePullSecrets: 'Existing Secrets in the release namespace, for example `[{name: ghcr-pull}]`. See [registry access](helm.md#registry-access).',
   },
@@ -35,7 +35,7 @@ const groups = {
     'bedrock.advertisePort': 'Public UDP port in SDP answers, if an external router forwards a different one. Zero uses the listener port.',
     'bedrock.advertiseAddresses': 'Required for Bedrock. Up to 16 unique unicast IPs without zones that players can reach, for example `["192.0.2.10"]`.',
     'bedrock.joinWaitTimeout': 'Longest [join wait](bedrock.md#wait-for-startup) a route can request. Zero disables waiting. Maximum 30s.',
-    'bedrock.wakePolicy': '`OnJoin` wakes a world on a join, `OnDiscovery` also on a list refresh, `Disabled` on neither. The route must set `wakeOnJoin`.',
+    'bedrock.wakePolicy': '`OnJoin` requests a wake on a join, `OnDiscovery` also on a list refresh, `Disabled` on neither. The route must set `wakeOnJoin`.',
     'bedrock.tlsSecretName': 'TLS Secret in the release namespace covering all Bedrock hostnames. Empty uses HTTP.',
   },
 };

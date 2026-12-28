@@ -8,8 +8,8 @@
 - The impact, especially on route isolation, client privacy or the shared listener.
 - A minimal example with a fake backend, example hostnames and synthetic data. Include the listener protocol, route conditions and number of replicas.
 
-Remove player addresses, real hostnames, connection logs and Bedrock session details before sharing. If a credential has leaked, revoke it with its issuer and tell us what it gave access to, without sending the credential itself.
+Remove player addresses, real hostnames, connection logs and Bedrock session details before sharing. If a credential has leaked, revoke it with its issuer and tell the maintainers what was affected, without sending the credential itself.
 
 ## Coordinating a fix
 
-Maintainers use a private advisory to track affected versions, coordinate a fix and agree on disclosure with you. After disclosure, the changelog names the fixed release and any upgrade steps.
+Maintainers can use a private advisory to track affected versions, coordinate a fix and agree on disclosure. Once disclosure is appropriate, they add the fixed release and any upgrade steps to the changelog.

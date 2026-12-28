@@ -96,7 +96,7 @@ Use `localhost` exactly. `127.0.0.1` does not match this route.
 
 ## Java Edition compatibility
 
-Gateway routes clients from [Minecraft 1.3](connections.md#java) onwards, including unknown protocol numbers. It forwards the original bytes without translating them, so the backend must support the client version. Waiting for a sleeping server needs a [newer client](hold.md#who-is-held).
+Gateway routes clients from [Minecraft 1.3](connections.md#java) onwards. From 1.7 on, it also accepts protocol numbers it does not know. It forwards the original bytes without translating them, so the backend must support the client version. Waiting for a sleeping server needs a [newer client](hold.md#who-is-held).
 
 ## Clean up
 

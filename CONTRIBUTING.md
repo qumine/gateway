@@ -11,7 +11,7 @@ For help with setup or routing, [join the QuMine Discord](https://discord.gg/BaH
 - [Report a documentation problem](https://github.com/qumine/gateway/issues/new?template=documentation.yml) with the page, section and confusing step.
 - [Report a security concern privately](SECURITY.md).
 
-Open an issue before you code API, storage format or deployment changes, so we can discuss compatibility. Small corrections can go straight into a pull request.
+For API, storage format or deployment changes, consider opening an issue to discuss compatibility before coding. Small corrections can go straight into a pull request.
 
 ## Set up a checkout
 
@@ -97,7 +97,7 @@ Use `!` before the colon for a breaking change, such as `feat(api)!: remove the 
 
 Prefer small commits that each build, pass their relevant tests and can be reverted independently. Keep a fix with its regression test and generated files with their source change.
 
-Gateway uses squash merges only. The PR title becomes the commit subject on `main`, so describe the overall result and check the title again before merging, including on automated PRs.
+Gateway uses squash merges only. The PR title becomes the default commit subject on `main`, so describe the overall result and check the title again before merging, including on automated PRs.
 
 ### DCO sign-off
 

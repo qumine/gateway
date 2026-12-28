@@ -67,7 +67,7 @@ extraArgs:
   - --max-held-connections-per-route=250
 ```
 
-`--max-held-connections-per-ip` counts holds across routes by the PROXY source IP when enabled and otherwise by TCP peer. Allow for several players sharing an address. Leave it at zero if a proxy or load balancer hides player addresses. Both limits default to zero (disabled).
+`--max-held-connections-per-ip` counts holds across routes by the PROXY source IP when enabled and otherwise by TCP peer. Allow for several players sharing an address. Leave it at zero if a proxy or load balancer hides player addresses. The per-route and per-IP limits both default to zero (disabled).
 
 ## Monitoring
 
@@ -122,7 +122,7 @@ TCP and UDP must reach the same replica, so the chart uses the Recreate strategy
 
 - **Port.** `bedrock.port` (default 19132) sets the shared TCP and UDP listener. Choose 1024 through 65535, distinct from Java, voice, metrics and probes.
 - **Port forwarding.** If an external router forwards UDP 30132 to the Service on UDP 19132, set `bedrock.advertisePort=30132` and keep TCP signaling on 19132. Configure forwarding for every advertised IP. This setting changes only the ICE candidates in SDP answers. The default of 0 advertises the listener port.
-- **HTTPS.** Name a TLS Secret in the release namespace that covers all Bedrock hostnames. Gateway reloads certificate changes and uses the Secret for all Bedrock listeners in the process. Omit it for HTTP. Leave the Gateway API listener's TLS fields unset.
+- **HTTPS.** Set `bedrock.tlsSecretName` to a TLS Secret in the release namespace that covers all Bedrock hostnames. Gateway reloads certificate changes and uses the Secret for all Bedrock listeners in the process. Omit it for HTTP. Leave the Gateway API listener's TLS fields unset.
 - **Wake and wait.** `wakePolicy` and `joinWaitTimeout` cap what routes can request. See [Wait for startup](bedrock.md#wait-for-startup).
 
 Before an upgrade, [review and update the MinecraftRoute CRD](upgrades.md) separately. If separate Java and Bedrock Gateways share routes, upgrade both before relying on [per-Gateway activity reports](status.md#counters). Helm retains the CRD on uninstall. Leave the shared Gateway API CRDs in place.

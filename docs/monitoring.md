@@ -97,7 +97,7 @@ Save the [example alert rules](../config/monitoring/alerts.yaml) on the Promethe
 - unavailable replicas and repeated dial failures
 - completed route acknowledgements that took over one minute, and pending ones older than 60 seconds for one minute
 - a replica with failed listener binds for two minutes
-- voice problems that last ten minutes: at least five subscription failures per stage in five minutes, or at least 30 packets in five minutes with an `unknown` or `ambiguous` registration, per release and namespace
+- voice problems that last ten minutes: in each five-minute window, at least five subscription failures per stage, or at least 30 packets with the same result (`unknown` or `ambiguous`), per release and namespace
 
 Raise the acknowledgement thresholds if you use long Leases. To find lagging replicas or missing ports, check [route status](status.md) and [replica evidence](reference.md#explain-a-hostname). The pending age does not cover a status write that stalls after replicas confirm. A target removed from discovery also disappears from `up`.
 

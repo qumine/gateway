@@ -14,11 +14,11 @@ kubectl -n games get minecraftroute survival -o yaml
 | `Accepted` | The route is attached and keeps at least one hostname. If false, check the namespace policy, the listener and whether the hostnames intersect. |
 | `ResolvedRefs` | The Service and required ports exist. Check EndpointSlices separately for ready addresses. |
 | `PartiallyInvalid` | The route lost some hostnames, listed in `conflictedHostnames`. Losing all of them gives `Accepted=False` with `HostnameConflict`. |
-| `Programmed` | All live replicas have applied this generation. True means a hostname reaches an open listener. False (`NotProgrammed`) means none does. Neither proves the backend accepts joins. |
+| `Programmed` | All live replicas have applied this generation. True means at least one matching port is open on all of them. False (`NotProgrammed`) means Gateway cannot confirm that, and some replicas may still serve the route. Neither proves the backend accepts joins. |
 
 A GatewayClass reports `Accepted`. A Gateway reports `Accepted` and `Programmed`. Each listener also reports `Conflicted`, `ResolvedRefs`, supported kinds and the number of attached routes, including conflicted ones. Listener conditions describe the sockets of the elected writer, the one replica that writes status.
 
-For route parents, the writer checks its own sockets and the open ports that live replicas report in their Leases. A parent needs at least one matching port open on all of them. A failed bind can therefore leave one parent at `Programmed=False` while other listeners keep serving. Once the socket recovers, the next Lease renewal reports it without a route edit. An expired replica drops out after the Lease safety margin and a fresh list.
+For route parents, the writer checks its own sockets and the open ports that live replicas in the same scope report in their Leases. A parent needs at least one matching port open on all of them. A failed bind can therefore leave one parent at `Programmed=False` while other listeners keep serving. Once the socket recovers, the next Lease renewal reports it without a route edit. An expired replica drops out after the Lease safety margin and a fresh list.
 
 Older versions don't report open ports and, as the writer, check only their own sockets. They still count for generation acknowledgement. Finish a rolling upgrade before relying on socket status across replicas.
 
