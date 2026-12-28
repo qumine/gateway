@@ -6,8 +6,8 @@ title: '[Bug] '
 body:
 - type: markdown
   attributes:
-    value: For sensitive reports, use [the private reporting instructions](https://github.com/qumine/gateway/blob/main/SECURITY.md).
-      Keep player IPs, real hostnames, packet captures or Bedrock session data out of issues.
+    value: Report sensitive issues [privately](https://github.com/qumine/gateway/blob/main/SECURITY.md).
+      Keep player IPs, real hostnames, packet captures and Bedrock session data out of issues.
 - type: dropdown
   id: area
   attributes:

@@ -5,4 +5,4 @@ contact_links:
   about: Get help with installation and routing in the support forum. Use the Gateway tag.
 - name: Report a security concern privately
   url: https://github.com/qumine/gateway/blob/main/SECURITY.md
-  about: Contact the maintainers before sharing sensitive details.
+  about: Tell the maintainers privately instead of opening a public issue.
