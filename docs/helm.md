@@ -1,6 +1,6 @@
 # Helm installation
 
-Route Minecraft connections to existing Kubernetes Services. The operator and the QuMine server image are optional. Gateway reports activity when requested. QuMine Operator can manage routes and use wake requests to start a world.
+Route Minecraft connections to existing Kubernetes Services. The operator and the QuMine server image are optional. Gateway reports activity when requested. [QuMine Operator](https://operator.qumine.io/docs/gateway/) can manage routes and use wake requests to start a world.
 
 ## Install
 

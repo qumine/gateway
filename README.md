@@ -39,6 +39,6 @@ The [Helm chart](https://gateway.qumine.io/docs/helm/#choosing-a-release) instal
 | Run voice chat on one shared UDP port | [Simple Voice Chat](https://gateway.qumine.io/docs/voice/) |
 | Check Gateway health or diagnose a failed join | [Monitoring](https://gateway.qumine.io/docs/monitoring/) · [Troubleshooting](https://gateway.qumine.io/docs/troubleshooting/) |
 
-Gateway works independently of QuMine Operator. It reads Kubernetes routes and endpoints directly. The game server handles player authentication.
+Gateway routes Java clients from [Minecraft 1.3](https://gateway.qumine.io/docs/connections/#java) and [Bedrock clients from 26.60](https://gateway.qumine.io/docs/bedrock/). It works independently of [QuMine Operator](https://operator.qumine.io/docs/), which can manage routes and start sleeping servers. Gateway reads Kubernetes routes and endpoints directly. The game server handles player authentication.
 
 [Helm values](https://gateway.qumine.io/docs/values/) · [Verify a release](https://gateway.qumine.io/docs/releases/#verify-a-release) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Documentation source](docs/quickstart.md)

@@ -43,7 +43,7 @@ spec:
   bedrockPort: 19132
 ```
 
-A Java-only route omits the Bedrock parent and `bedrockPort`. With QuMine Operator, configure the class and let the Operator own the route. A sleeping server retains its route. The default policy wakes it on a join POST if the route allows wake. The first attempt can return 503. Rejoin after startup. For clients that stop at discovery, operators may choose `OnDiscovery`, which also wakes worlds on list refreshes.
+A Java-only route omits the Bedrock parent and `bedrockPort`. With [QuMine Operator](https://operator.qumine.io/docs/bedrock/#connecting-through-gateway), configure the class and let the Operator own the route. A sleeping server retains its route. The default policy wakes it on a join POST if the route allows wake. The first attempt can return 503. Rejoin after startup. For clients that stop at discovery, operators may choose `OnDiscovery`, which also wakes worlds on list refreshes.
 
 ## Wait for startup
 

@@ -27,7 +27,7 @@ Both names should lead to the same load balancer. Players using the default port
 
 ## Add one route per world
 
-Replace the hostnames below before applying. These routes are separate from the quickstart's `localhost` route, so you can keep using it for local tests. If QuMine Operator manages a world, change its managed configuration instead of creating a second route for the same hostname.
+Replace the hostnames below before applying. These routes are separate from the quickstart's `localhost` route, so you can keep using it for local tests. If [QuMine Operator](https://operator.qumine.io/docs/gateway/) manages a world, change its managed configuration instead of creating a second route for the same hostname.
 
 ```sh
 kubectl apply -f - <<'YAML'

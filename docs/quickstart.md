@@ -12,7 +12,7 @@ Join a Minecraft Java server through Gateway at **`localhost:25566`**. You can t
 
 ## How QuMine fits together
 
-[QuMine Server](https://server.qumine.io/docs/) runs a world independently. Its optional [mirror](https://server.qumine.io/docs/mirror/) caches game downloads across worlds. Gateway routes players to existing Services, including servers from other images. The optional Operator manages routes and can start sleeping worlds in response to wake requests. Manual routes work without it. [Shared voice](voice.md) needs a compatible Server bridge.
+[QuMine Server](https://server.qumine.io/docs/) runs a world independently. Its optional [mirror](https://server.qumine.io/docs/mirror/) caches game downloads across worlds. Gateway routes players to existing Services, including servers from other images. The optional [Operator](https://operator.qumine.io/docs/) manages routes and can start sleeping worlds in response to wake requests. Manual routes work without it. [Shared voice](voice.md) needs a compatible Server bridge.
 
 ## 1. Install the gateway
 
@@ -138,7 +138,7 @@ Keep both namespaces, the backend, world storage and shared CRDs. Helm retains t
 - [Route two worlds by hostname](routing.md) on the same IP and port.
 - [Share a public address](helm.md#public-access) across several servers and control which namespaces can publish routes.
 - [Enable Bedrock](helm.md#bedrock-and-upgrades) for [native Bedrock or Java cross-play](bedrock.md) with one Gateway replica.
-- [Keep Java players connected during startup](hold.md) with a controller such as QuMine Operator.
+- [Keep Java players connected during startup](hold.md) with a controller such as [QuMine Operator](https://operator.qumine.io/docs/gateway/).
 - [Monitor Gateway](monitoring.md) with Prometheus or VictoriaMetrics and inspect structured logs.
 - [Verify release signatures](releases.md#verify-a-release) for the image, chart and Kubernetes manifests.
 - [Check routing rules](routes.md) for wildcard hostnames, conflicts and backend selection.

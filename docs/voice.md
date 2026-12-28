@@ -24,7 +24,7 @@ voice_host=survival.example.org:24454
 
 ### Operator-managed world
 
-Upgrade the MinecraftServer CRD and Operator together with compatible Server images. Enable Gateway integration, choose a gateway-backed class and set `spec.voiceChat: true` on the MinecraftServer. Install the plugin separately. The Operator reserves ports 24454 and 24455 and exposes the private bridge on the headless Service. Let it manage the route.
+Follow the [Operator voice guide](https://operator.qumine.io/docs/voice/). Upgrade the MinecraftServer CRD and Operator together with compatible Server images. Enable Gateway integration, choose a gateway-backed class and set `spec.voiceChat: true` on the MinecraftServer. Install the plugin separately. The Operator reserves ports 24454 and 24455 and exposes the private bridge on the headless Service. Let it manage the route.
 
 ### Manually managed world
 
