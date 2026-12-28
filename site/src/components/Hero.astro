@@ -38,7 +38,7 @@ const guides = [
 <section id="routing">
   <div>
     <h2>Two servers, one IP</h2>
-    <p>Point both names at the same load balancer. Replace the example names with your own domain. Each <code>MinecraftRoute</code> sends players to a different Kubernetes Service on port 25565.</p>
+    <p>Point both names at the same load balancer. Replace the example names with your own domain. Each <code>MinecraftRoute</code> sends players to a different Kubernetes Service on port 25565. Java players can join from <a href="/docs/connections/#java">Minecraft 1.3</a> onwards.</p>
     <fieldset>
       <legend>Choose the address a player enters</legend>
       {worlds.map(({ name, host, service }, i) => (
