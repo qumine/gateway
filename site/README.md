@@ -13,7 +13,7 @@ npm run build
 npm run preview
 ```
 
-Open the printed URL. The build also checks links and anchors on the generated pages and the site links in both READMEs. Use `npm run dev` to work on the theme, and restart it after editing imported Markdown.
+Open the printed URL. The build also checks headings, links and anchors on the generated pages and the site links in both READMEs. Use `npm run dev` to work on the theme, and restart it after editing imported Markdown.
 
 ## Where to edit
 
@@ -24,6 +24,7 @@ Open the printed URL. The build also checks links and anchors on the generated p
 | Helm values page | Help text in [values.mjs](values.mjs), defaults from [values.yaml](../charts/gateway/values.yaml). The build fails if they don't match. |
 | Downloads | [values.yaml](../charts/gateway/values.yaml) and `config/samples/`, copied by [prepare.mjs](prepare.mjs) |
 | Homepage | [index.md](src/content/docs/index.md) and [Hero.astro](src/components/Hero.astro) |
+| 404 page | [404.md](src/content/docs/404.md) |
 | Logos | [Full portal](../docs/assets/logo.png) for the README and chart, [compact render](../docs/assets/portal-icon.png) for the site header and favicon |
 
 The homepage's address switcher reads the two YAML documents in the [routing guide](../docs/routing.md#add-one-route-per-world). Keep both routes in one `kubectl` heredoc with a `---` separator.
