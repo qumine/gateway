@@ -1,10 +1,10 @@
 # Upgrade and roll back Gateway
 
-Check the [changelog](../CHANGELOG.md), [release provenance](releases.md) and current cluster context first. These commands assume the Helm release `edge` in `qumine-system`. For a raw deployment, review the [manifest differences](manifests.md).
+Read the [changelog](../CHANGELOG.md) and [verify the release](releases.md#verify-a-release) first. These commands assume the Helm release `edge` in `qumine-system`. If you deployed from manifests, see [Kubernetes manifests](manifests.md).
 
 ## Before changing the release
 
-Record the current revision and save your overrides in a private directory. Review the file before reusing it. Keep the Service type, namespace restrictions, TLS and enabled listeners explicit. An old image override can prevent a binary upgrade.
+Check the cluster context, note the current revision and save your overrides in a private directory. Review the file before reusing it. Keep the Service type, namespace restrictions, TLS and enabled listeners explicit. An old image override can keep the old binary running.
 
 ```sh
 kubectl config current-context
@@ -12,7 +12,7 @@ helm history edge -n qumine-system
 helm get values edge -n qumine-system -o yaml > edge-values.yaml
 ```
 
-Helm skips existing CRDs on upgrade. Review the shared MinecraftRoute schema with other owners first. Use the same chart version for both steps. With GitHub CLI, resolve the latest stable tag once. Confirm it matches the release you verified and keep the same shell open.
+Helm skips existing CRDs on upgrade, so you apply the MinecraftRoute CRD yourself. Review schema changes with others who use it. These commands resolve the latest stable tag once with GitHub CLI so both steps use the same chart version. Confirm it matches the release you verified and keep the shell open.
 
 ```sh
 chart=oci://ghcr.io/qumine/charts/qumine-gateway
@@ -22,11 +22,11 @@ helm show crds "$chart" --version "$version" > edge-crds.yaml
 kubectl diff --server-side -f edge-crds.yaml
 ```
 
-A diff exit code of 1 means changes. Investigate errors before proceeding. Apply only the reviewed changes. The upstream Gateway API CRDs have their own upgrade lifecycle.
+Exit code 1 from `kubectl diff` means there are changes. Investigate any errors before you continue, and apply only changes you reviewed. The upstream Gateway API CRDs are upgraded separately.
 
 ## Roll out and check joins
 
-Schedule downtime for Bedrock. Its single replica restarts under Recreate. For Java, review the [drain budget](helm.md#rolling-updates). Existing connections can end when the budget expires.
+Schedule downtime for Bedrock, because its single replica restarts. For Java, review the [drain budget](helm.md#rolling-updates). Connections still open when it expires are closed.
 
 ```sh
 kubectl apply --server-side -f edge-crds.yaml
@@ -36,15 +36,15 @@ kubectl -n qumine-system describe gateway minecraft
 kubectl -n games describe minecraftroute survival
 ```
 
-Use your actual route name. Check current conditions, ready endpoints and [replica metrics](monitoring.md). Join each hostname and test voice or Bedrock gameplay if enabled. A successful list ping checks only discovery.
+Use your own route name. Check conditions, ready endpoints and [replica metrics](monitoring.md). Then join each hostname and test voice or Bedrock gameplay if enabled. A server-list ping does not prove players can join.
 
 ## Roll back
 
-Confirm the previous revision supports the current schema and all routes in use. Revert incompatible settings through their owners first. Rolling back restarts Pods and may interrupt players. Replace the sample revision with the last known good one from Helm history.
+Confirm the previous revision supports the current schema and all routes in use. Have route owners revert incompatible settings first. Rolling back restarts Pods and may interrupt players. Set `revision` to the last good one from Helm history.
 
 ```sh
 revision=1
 helm rollback edge "$revision" -n qumine-system --wait
 ```
 
-Repeat the connection checks. Helm rollback leaves the shared CRD in place. Deleting a CRD destroys its objects across the cluster.
+Repeat the connection checks. Helm leaves the shared CRD in place. Never delete it to roll back: that deletes every MinecraftRoute in the cluster.

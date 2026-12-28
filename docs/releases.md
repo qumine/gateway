@@ -1,10 +1,10 @@
 # Verify QuMine Gateway releases
 
-The [latest stable release](https://github.com/qumine/gateway/releases/latest) provides a Linux image for amd64 and arm64, the Helm archive, [diagnostics CLI archives](#install-the-diagnostics-cli) and [two manifest bundles](manifests.md). For installation, follow the [Helm guide](helm.md). For compatibility and migration steps, read the [changelog](../CHANGELOG.md).
+The [latest stable release](https://github.com/qumine/gateway/releases/latest) includes a Linux image for amd64 and arm64, the Helm archive, [diagnostics CLI archives](#install-the-diagnostics-cli) and [two manifest bundles](manifests.md).
 
 ## Verify a release
 
-Use a current GitHub CLI, shasum and an empty directory. Run both blocks in the same shell and stop at the first error. Resolve the latest stable tag once, then verify that exact release. The image alias `ghcr.io/qumine/gateway:latest` can move between checks. GitHub's [immutable release attestation](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases) covers the tag, commit and uploaded release files.
+You need a current GitHub CLI, shasum and an empty directory. Run both blocks in the same shell and stop at the first error. The first block resolves the latest stable tag once, because `ghcr.io/qumine/gateway:latest` can move between checks. It then verifies GitHub's [immutable release attestation](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases), which covers the tag, commit and uploaded files.
 
 ```sh
 repo=qumine/gateway
@@ -16,7 +16,7 @@ gh release verify-asset "$tag" checksums.txt -R "$repo"
 shasum -a 256 -c checksums.txt
 ```
 
-Verify build provenance separately with [GitHub artifact attestations](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations). Sign in to GHCR for OCI verification. These checks require the Gateway repository, its release workflow and the exact tag. For a known commit, also pass `--source-digest` with its full SHA.
+The second block verifies build provenance with [GitHub artifact attestations](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations). Each artifact must come from the Gateway repository, its release workflow and that exact tag. Sign in to GHCR for the two `oci://` checks. If you know the commit, also pass `--source-digest` with its full SHA.
 
 ```sh
 verify_gateway() {
@@ -41,13 +41,13 @@ verify_gateway() {
 )
 ```
 
-For deployments pinned by digest, verify the same `@sha256:…` reference you intend to deploy. The image attestation covers the multi-platform index. The Helm archive and the registry manifest have distinct digests. Use GitHub CLI for this chart's provenance. Helm's `--verify` requires a separate PGP `.prov` file.
+If you pin by digest, verify the same `@sha256:…` reference you deploy. The image attestation covers the multi-platform index. The Helm archive and its registry manifest have different digests. Helm's `--verify` does not work for this chart, because it needs a PGP `.prov` file.
 
 ## Install the diagnostics CLI
 
-Choose the archive matching your computer from the verified files above. Linux and macOS use `qumine-gateway_VERSION_linux_ARCH.tar.gz` and `qumine-gateway_VERSION_darwin_ARCH.tar.gz`. Use `amd64` for Intel or AMD and `arm64` for Apple silicon or ARM64. The CLI only runs [read-only hostname diagnostics](reference.md#explain-a-hostname).
+The CLI runs [read-only hostname diagnostics](reference.md#explain-a-hostname). Pick the archive for your computer from the verified files: `qumine-gateway_VERSION_linux_ARCH.tar.gz` or `qumine-gateway_VERSION_darwin_ARCH.tar.gz`, with `amd64` for Intel or AMD and `arm64` for Apple silicon or ARM64.
 
-For example, on Linux amd64, install the executable and optionally link it as a kubectl plugin. Use a directory on your `PATH`. The underscore in the plugin filename maps to a hyphen in the command.
+This example installs it on Linux amd64. The `ln` line and the commands after it are optional and add the kubectl plugin. The underscore in the plugin filename becomes a hyphen in the command.
 
 ```sh
 tar -xzf "qumine-gateway_${version}_linux_amd64.tar.gz" qumine-gateway
@@ -60,4 +60,4 @@ kubectl plugin list
 kubectl qumine-gateway explain localhost --gateway qumine-system/minecraft --bedrock-enabled=false
 ```
 
-On Windows extract `qumine-gateway_VERSION_windows_ARCH.zip` and put `qumine-gateway.exe` on `PATH`. For plugin use, copy it alongside as `kubectl-qumine_gateway.exe`. Pass `--kubeconfig PATH` after the hostname to select another configuration.
+On Windows, extract `qumine-gateway_VERSION_windows_ARCH.zip` and put `qumine-gateway.exe` on `PATH`. For the plugin, copy it alongside as `kubectl-qumine_gateway.exe`. To use another kubeconfig, pass `--kubeconfig PATH` after the hostname.

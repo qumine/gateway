@@ -1,14 +1,14 @@
 # Routing Bedrock by hostname
 
-Start with a NetherNet-capable Bedrock client (26.60+), a compatible backend and a load balancer that delivers both protocols to **one replica**. Replace the example domains and Service names with yours. Apply only the route for your backend.
+You need a Bedrock client on 26.60 or later, a compatible backend and a load balancer that delivers both TCP and UDP to **one replica**. Older clients use RakNet discovery, which carries no hostname, so Gateway cannot route them.
 
-QuMine Gateway uses [NetherNet](https://mojang.github.io/bedrock-protocol-docs/guides/nether-net-onboarding-guide/). Point the DNS names at the Gateway. By default, expose **TCP and UDP 19132** on the same address. [Enable the listener and configure any public UDP port mapping](helm.md#bedrock-and-upgrades). Legacy RakNet discovery has no hostname and cannot select a world this way.
+[Enable the Bedrock listener](helm.md#bedrock-and-upgrades), point your DNS names at the Gateway and open **TCP and UDP 19132** (the default port) on the same address. Then apply the one route below that matches your backend, with your own hostnames and Service names.
 
-The server list uses `GET /v1/join`. The player then joins with `POST /v1/join/{networkId}`. Both requests select a route by HTTP Host. With HTTPS enabled, TLS SNI must agree. The gateway substitutes its reachable UDP address in the SDP answer and binds the first matching STUN check to the selected backend. The backend handles authentication. The relay preserves the DTLS fingerprints and forwards encrypted gameplay.
+Bedrock clients join over [NetherNet](https://mojang.github.io/bedrock-protocol-docs/guides/nether-net-onboarding-guide/). The server list sends `GET /v1/join` and a join sends `POST /v1/join/{networkId}`. Gateway routes both by HTTP Host, which must match the TLS SNI when HTTPS is enabled. It puts its own UDP address in the answer and relays the encrypted game traffic to the selected backend. The backend authenticates the player.
 
 ## Native Bedrock
 
-Follow [Server’s native Bedrock guide](https://server.qumine.io/docs/bedrock/). Give the backend Service separate names for TCP and UDP on 19132. Both ports must reach the same world. Set the two route ports equal to identify a Bedrock-only backend. An unscoped parent cannot send Java traffic to this route.
+Follow [Server's native Bedrock guide](https://server.qumine.io/docs/bedrock/). Give the backend Service separately named TCP and UDP ports on 19132 that reach the same world. Setting both route ports to the same number marks the backend as Bedrock-only, so a parent without a section name cannot send it Java traffic.
 
 ```yaml
 apiVersion: gateway.qumine.io/v1alpha1
@@ -26,7 +26,9 @@ spec:
 
 ## Java cross-play
 
-Follow [Bedrock players on Java](https://server.qumine.io/docs/helm/#bedrock-players-on-java). Use a Service for one Pod with Java on TCP 25565 and Geyser Standalone on TCP and UDP 19132. Geyser connects to Java on loopback. If you already use the [public Java route](routing.md), merge the Bedrock parent and port into it, preserving any voice or wake settings. Keep Floodgate keys private to one world. A Vanilla backend uses Java account authentication.
+Follow [Bedrock players on Java](https://server.qumine.io/docs/helm/#bedrock-players-on-java). Use a Service for one Pod with Java on TCP 25565 and Geyser Standalone on TCP and UDP 19132. Geyser connects to Java on loopback. Keep Floodgate keys private to one world. A Vanilla backend uses Java account authentication.
+
+If you already have the [public Java route](routing.md), merge the Bedrock parent and port into it and keep any voice or wake settings.
 
 ```yaml
 apiVersion: gateway.qumine.io/v1alpha1
@@ -43,11 +45,21 @@ spec:
   bedrockPort: 19132
 ```
 
-A Java-only route omits the Bedrock parent and `bedrockPort`. With [QuMine Operator](https://operator.qumine.io/docs/bedrock/#connecting-through-gateway), configure the class and let the Operator own the route. A sleeping server retains its route. The default policy wakes it on a join POST if the route allows wake. The first attempt can return 503. Rejoin after startup. For clients that stop at discovery, operators may choose `OnDiscovery`, which also wakes worlds on list refreshes.
+With [QuMine Operator](https://operator.qumine.io/docs/bedrock/#connecting-through-gateway), configure the class and let the Operator own the route.
 
 ## Wait for startup
 
-By default a wake request returns immediately. To let a player stay on the same join attempt during a short startup, set Helm `bedrock.joinWaitTimeout: 10s` and add these settings to a route with a wake controller. [Upgrade the CRD](upgrades.md) first.
+A sleeping server keeps its route. If the route sets `wakeOnJoin`, Gateway requests a wake when a player joins, and a controller must start the world. By default the player gets a 503 at once and joins again after startup. The wake policy decides which requests count.
+
+| Policy | Requests a wake on |
+| --- | --- |
+| `OnJoin` (default) | A join POST |
+| `OnDiscovery` | A join POST or a server list refresh, for clients that stop at discovery |
+| `Disabled` | Nothing |
+
+Set the policy for the whole Gateway with Helm `bedrock.wakePolicy`. A route can restrict it with `bedrockWakePolicy`. It inherits the Gateway policy when omitted, and the more restrictive of the two applies.
+
+To keep the player on the same join attempt during a short startup, [upgrade the CRD](upgrades.md), set Helm `bedrock.joinWaitTimeout: 10s` and add these settings to a route with a wake controller.
 
 ```yaml
 spec:
@@ -57,19 +69,19 @@ spec:
     bedrockJoinWaitTimeout: 8s
 ```
 
-The route inherits the administrator’s wake policy when omitted. The more restrictive policy applies. `Disabled` blocks both triggers, `OnJoin` allows only POST and `OnDiscovery` also allows GET. List refreshes never wait.
+The shorter timeout wins, and each can be at most 30s. Leaving out the route timeout or setting the Helm value to zero disables waiting. The timeout covers readiness only. Dialing and signaling have their own deadlines, and clients or proxies may give up sooner. If the client disconnects or gets a 503, join again after startup.
 
-Only a valid join POST can wait. Gateway requests one wake and checks the same route UID for a ready TCP and UDP pair before forwarding the offer once. The shorter timeout wins (each at most 30s). Omitting the route timeout or setting the administrator cap to zero disables waiting. The wait budget covers readiness only. Dialing and signaling retain their own deadlines. Clients or proxies may time out sooner. Retry after startup if the client disconnects or receives 503.
+Only a valid join POST can wait. Gateway requests one wake, waits for a ready TCP and UDP pair on the same route and forwards the offer once. A replica holds up to 128 waiting offers across listeners and eight per client IP, separate from the media session limits. Joins over the limit can still request a wake and get 503.
 
-A replica allows 128 concurrent waiting offers across listeners and eight per client IP, separate from media session limits. Excess attempts can still request a wake and get 503. Client cancellation, route removal or replacement, timeout removal, disabled policy or loss of serving stops the wait. Clearing `wakeOnJoin` blocks new waits. An existing wait continues while the route is undrained and its timeout remains set, so the controller can clear drain and wake together before endpoints appear. A drained route with wake off ends the wait.
+The wait ends if the client cancels, the route is removed, replaced or loses its timeout, the policy becomes `Disabled` or the replica stops serving. Clearing `wakeOnJoin` blocks new waits. An existing wait continues while the route is undrained, so a controller can clear drain and wake together before endpoints appear. A drained route with wake off ends the wait.
 
 ## Replicas
 
-Bedrock signaling and media must reach the same replica, and a live UDP session cannot move to another one. The chart therefore uses one Bedrock replica and Recreate. A restart interrupts active Bedrock sessions. Java can scale independently on a [separate Gateway](helm.md#separate-java-and-bedrock-releases).
+A live UDP session cannot move to another replica, and signaling must reach the replica that carries the media. The chart therefore runs one Bedrock replica with the Recreate strategy, and a restart interrupts active Bedrock sessions. To scale Java independently, use a [separate Gateway](helm.md#separate-java-and-bedrock-releases).
 
 ## Public acceptance
 
-Save the chosen route as `bedrock.yaml` and apply it after configuring the listener.
+Save the chosen route as `bedrock.yaml` and apply it.
 
 ```sh
 kubectl apply -f bedrock.yaml
@@ -77,4 +89,4 @@ kubectl -n games describe -f bedrock.yaml
 kubectl -n qumine-system describe gateway minecraft
 ```
 
-Check the Bedrock listener and route conditions, then use the hostname from outside the cluster. Verify the list entry, join, move around and reconnect. For cross-play, join the same world from Java too. If the list works but movement fails, [check the UDP path](troubleshooting.md#bedrock-lists-the-world-but-cannot-join).
+Check the Bedrock listener and route conditions. Then, from outside the cluster, find the world in the server list, join, move around and reconnect. For cross-play, join the same world from Java too. If the list works but the join or movement fails, [check the UDP path](troubleshooting.md#bedrock-lists-the-world-but-cannot-join).

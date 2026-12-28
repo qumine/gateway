@@ -1,10 +1,10 @@
 # Simple Voice Chat on a shared UDP port
 
-Share one public voice address across Java worlds. Each world needs the Simple Voice Chat plugin or mod, a compatible QuMine Server runtime with the JVM probe and a private bridge. Players install the matching client mod. Gateway forwards voice datagrams without reading audio. Voice traffic never wakes a world or counts toward game activity.
+Share one public voice address across Java worlds. Each world needs the Simple Voice Chat plugin or mod, a compatible QuMine Server runtime with the JVM probe, and a private bridge. Players install the matching client mod. Gateway forwards voice packets without reading the audio. Voice traffic never wakes a world or counts as activity.
 
 ## Setup
 
-Start with [public Java routing](routing.md). Confirm you can join `survival.example.org` and replace that placeholder throughout. Update the [MinecraftRoute CRD](upgrades.md) before enabling the listener. Merge the following into the existing Gateway Helm values and upgrade the release, keeping its namespace policy.
+Set up [public Java routing](routing.md) first and confirm you can join `survival.example.org`. Replace that name throughout. Update the [MinecraftRoute CRD](upgrades.md), then merge these values into your Gateway release and upgrade it, keeping its namespace policy.
 
 ```yaml
 voiceChat:
@@ -12,9 +12,9 @@ voiceChat:
   port: 24454
 ```
 
-Allow UDP 24454 through the load balancer and firewall. Preserve the client's source IP and port across replicas. Keep one replica if Bedrock is also enabled. For a manual Gateway the listener protocol is `gateway.qumine.io/SimpleVoiceChat`.
+Allow UDP 24454 through the load balancer and firewall. The load balancer must preserve the client's source IP and port across replicas. Keep one replica if Bedrock is also enabled. For a manual Gateway, the listener protocol is `gateway.qumine.io/SimpleVoiceChat`.
 
-In the world's Simple Voice Chat server configuration, set the following properties and restart the world after setup.
+Set these properties in the world's Simple Voice Chat server configuration. Restart the world after setup.
 
 ```properties
 port=24454
@@ -24,22 +24,22 @@ voice_host=survival.example.org:24454
 
 ### Operator-managed world
 
-Follow the [Operator voice guide](https://operator.qumine.io/docs/voice/). Upgrade the MinecraftServer CRD and Operator together with compatible Server images. Enable Gateway integration, choose a gateway-backed class and set `spec.voiceChat: true` on the MinecraftServer. Install the plugin separately. The Operator reserves ports 24454 and 24455 and exposes the private bridge on the headless Service. Let it manage the route.
+Follow the [Operator voice guide](https://operator.qumine.io/docs/voice/). Upgrade the MinecraftServer CRD and Operator together with compatible Server images. Enable Gateway integration, choose a gateway-backed class and set `spec.voiceChat: true` on the MinecraftServer. Install the plugin separately. The Operator reserves ports 24454 and 24455, exposes the private bridge on the headless Service and manages the route.
 
 ### Manually managed world
 
-The [standalone Server chart](https://server.qumine.io/docs/helm/) has no built-in relay switch or bridge ports. Use a maintained overlay on the rendered manifests or your own workload. Keep the overlay in the upgrade path.
+The [standalone Server chart](https://server.qumine.io/docs/helm/) has no relay switch or bridge ports. Add them with an overlay on the rendered manifests, or use your own workload. Reapply the overlay on each upgrade.
 
-1. Keep `games/survival-server` internal (`ClusterIP`). Never add bridge ports to a public Service. Restrict **both TCP and UDP 24455** at the Pod to trusted Gateway Pods in `qumine-system` using enforced network policies. The registration stream lacks TLS. Use an isolated or encrypted network and restrict route and EndpointSlice writers.
-2. Append `{name: QUMINE_VOICE_RELAY, value: "true"}` to the `server` container's `env` list on the Java StatefulSet. Preserve existing variables.
-3. Append these two entries to the **same Service's** `spec.ports` alongside the existing named game port. Use separate list additions in your overlay so the two protocols survive rendering. Both targets must reach the ready Java Pod.
+1. Keep `games/survival-server` internal (`ClusterIP`). Never add bridge ports to a public Service. The registration stream has no TLS, so use an isolated or encrypted network. Enforce network policies that restrict **both TCP and UDP 24455** at the Pod to trusted Gateway Pods in `qumine-system`, and limit who can write routes and EndpointSlices.
+2. Append `{name: QUMINE_VOICE_RELAY, value: "true"}` to the `server` container's `env` list on the Java StatefulSet.
+3. Append these two entries to the **same Service's** `spec.ports`, next to the named game port. Add them as separate list items so both protocols survive rendering. Both must reach the ready Java Pod.
 
 ```yaml
 - {name: voice-control, protocol: TCP, port: 24455, targetPort: 24455}
 - {name: voice-media, protocol: UDP, port: 24455, targetPort: 24455}
 ```
 
-Extend only `games/survival-public` from the routing guide. Add the voice parent and `voiceChatPort` to its source. Keep any other settings and leave the quickstart's `survival` route and the second world alone. Save the updated route as `survival-public.yaml`.
+Add the voice parent and `voiceChatPort` to `games/survival-public` from the routing guide. Keep its other settings, and leave the quickstart's `survival` route and the second world alone. Save the result as `survival-public.yaml`.
 
 ```yaml
 apiVersion: gateway.qumine.io/v1alpha1
@@ -64,16 +64,22 @@ kubectl -n games get endpointslices -l kubernetes.io/service-name=survival-serve
 
 ## How a session moves
 
-Each Gateway replica learns player registrations from ready bridges. A hostname selects which routes attach to a listener. Voice packets carry an ID instead of a hostname. Gateway drops unknown or conflicting IDs. A new registration can take a moment to arrive. Route drain, loss of readiness or a changed client address can interrupt audio. A stopping Gateway Pod keeps relaying voice while its Java sessions drain.
+Voice packets carry an ID instead of a hostname. Each Gateway replica learns the IDs of online players from the ready bridges and drops packets with unknown or conflicting IDs. The route's hostname only decides which listener it attaches to.
+
+A new registration can take a moment to arrive. Draining the route, losing readiness or a changed client address can interrupt audio. A stopping Gateway Pod keeps relaying voice while its Java sessions drain.
 
 ## Compatibility
 
-Simple Voice Chat 2.6 uses player IDs. The **experimental 2.7 adapter** handles connection IDs for protocol 21 and checks compatibility with protocol 20. Plugin changes can disable registration. Verify the exact build with real clients before rollout. See [capacity limits](connections.md#voice) and the [Server reference](https://server.qumine.io/docs/reference/).
+Simple Voice Chat 2.6 uses player IDs. Support for 2.7 is **experimental**: the adapter handles connection IDs for protocol 21 and checks compatibility with protocol 20. Plugin changes can break registration, so test the exact build with real clients before rollout. See the [capacity limits](connections.md#voice) and the [Server reference](https://server.qumine.io/docs/reference/).
 
 ## Validation and rollback
 
-Confirm both parents have current `Accepted`, `ResolvedRefs` and `Programmed` conditions set to True. Check `voice.probe` in the authenticated Server status API. Look for [subscriptions, registrations and traffic](monitoring.md#reading-the-signals) on each replica. Avoid summing registration counts across replicas.
+Both route parents should report current `Accepted`, `ResolvedRefs` and `Programmed` as True. Check `voice.probe` in the authenticated Server status API, and look for [subscriptions, registrations and traffic](monitoring.md#reading-the-signals) on each replica. Don't sum registrations across replicas. [`explain --protocol voice`](reference.md#explain-a-hostname) checks the listener and bridge endpoints.
 
-With two signed-in players, test proximity audio in both directions, then reconnect and verify isolation between worlds. Check the public UDP path and the private TCP/UDP pair separately if audio fails.
+With two signed-in players, test proximity audio in both directions, reconnect, and check that worlds can't hear each other. If audio fails, check the public UDP path and the private TCP/UDP pair separately.
 
-To roll back, first move affected worlds to working dedicated voice endpoints or disable voice in those worlds. Update the plugin address and bind settings, restart and verify. Remove the voice parent and bridge port from each manual route, then remove its bridge configuration. For managed worlds disable the feature through the Operator. Disable the shared listener only after its last user has migrated.
+To roll back:
+
+1. Move affected worlds to working dedicated voice endpoints, or disable voice in them. Update the plugin address and bind settings, restart and verify.
+2. Remove the voice parent and bridge port from each manual route, then remove its bridge configuration. For managed worlds, disable the feature through the Operator.
+3. Disable the shared listener only after its last world has moved.

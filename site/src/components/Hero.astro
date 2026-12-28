@@ -15,12 +15,12 @@ const worlds = manifests.map((code) => {
   return { code, host, name: host.split('.')[0], service: spec.backendRef.name };
 });
 const guides = [
-  ['Publish a server', 'Expose the gateway and choose which namespaces can publish routes.', 'helm/#public-access'],
-  ['Let Bedrock players join', 'Connect a native Bedrock server or use Geyser for cross-play.', 'bedrock/'],
-  ['Wake a sleeping server', 'Keep Java players connected while your controller starts the world.', 'hold/'],
-  ['Share voice chat', 'Route Simple Voice Chat through one UDP port with the agent bridge.', 'voice/'],
-  ['Check gateway health', 'Track connections, wake requests and waiting times.', 'monitoring/'],
-  ['Fix a failed connection', 'Check the address, route status and backend in order.', 'troubleshooting/'],
+  ['Publish a server', 'Get a public address and choose which namespaces can add routes.', 'helm/#public-access'],
+  ['Let Bedrock players join', 'Route to a native Bedrock server, or to a Java world through Geyser.', 'bedrock/'],
+  ['Wake a sleeping server', 'Let Java players wait while a controller starts the world.', 'hold/'],
+  ['Share voice chat', 'Use one UDP port for Simple Voice Chat across all your Java worlds.', 'voice/'],
+  ['Check gateway health', 'Track connections, wake requests and waiting times with Prometheus.', 'monitoring/'],
+  ['Fix a failed connection', 'Check the address, then the route, then the server.', 'troubleshooting/'],
 ];
 ---
 <section class="intro">
@@ -38,7 +38,7 @@ const guides = [
 <section id="routing">
   <div>
     <h2>Two servers, one IP</h2>
-    <p>Point both names at the same load balancer. Replace the example names with your own domain. Each <code>MinecraftRoute</code> sends players to a different Kubernetes Service on port 25565. Java players can join from <a href="/docs/connections/#java">Minecraft 1.3</a> onwards.</p>
+    <p>Point both names at the same load balancer. Each <code>MinecraftRoute</code> sends its players to a different Kubernetes Service. Java players can join from <a href="/docs/connections/#java">Minecraft 1.3</a> onwards.</p>
     <fieldset>
       <legend>Choose the address a player enters</legend>
       {worlds.map(({ name, host, service }, i) => (

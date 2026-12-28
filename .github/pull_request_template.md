@@ -11,13 +11,13 @@
 
 ## Compatibility and rollout
 
-<!-- Describe any changes to host matching, draining, wake requests or existing connections. Write “None” if there is no rollout impact. -->
+<!-- Describe any changes to host matching, draining, wake requests or existing connections. Write "None" if there is no rollout impact. -->
 
 ## Checklist
 
 - [ ] Used Conventional Commits for the PR title and each commit in this branch.
 - [ ] Signed off each commit I authored with `git commit -s` under the [DCO](https://github.com/qumine/gateway/blob/main/CONTRIBUTING.md#dco-sign-off).
 - [ ] Kept commits focused, independently testable and easy to revert where practical.
-- [ ] Explained what would catch a recurrence, or why the verification above is sufficient.
+- [ ] Explained what would catch a regression, or why the checks above are enough.
 - [ ] Updated the relevant docs, examples and Unreleased notes for user-visible changes.
 - [ ] Checked the diff for generated files, private data and unrelated changes.
