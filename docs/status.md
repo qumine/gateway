@@ -14,7 +14,7 @@ kubectl -n games get minecraftroute survival -o yaml
 | `Accepted` | The route is attached and keeps at least one hostname. If false, check the namespace policy, the listener and whether the hostnames intersect. |
 | `ResolvedRefs` | The Service and required ports exist. Check EndpointSlices separately for ready addresses. |
 | `PartiallyInvalid` | The route lost some hostnames, listed in `conflictedHostnames`. Losing all of them gives `Accepted=False` with `HostnameConflict`. |
-| `Programmed` | All live replicas have applied this generation. True means at least one matching port is open on all of them. False (`NotProgrammed`) means Gateway cannot confirm that, and some replicas may still serve the route. Neither proves the backend accepts joins. |
+| `Programmed` | All live replicas have applied this generation. True means at least one matching port is open on every live replica that reports its ports. False (`NotProgrammed`) means Gateway cannot confirm that, and some replicas may still serve the route. Neither proves the backend accepts joins. |
 
 A GatewayClass reports `Accepted`. A Gateway reports `Accepted` and `Programmed`. Each listener also reports `Conflicted`, `ResolvedRefs`, supported kinds and the number of attached routes, including conflicted ones. Listener conditions describe the sockets of the elected writer, the one replica that writes status.
 
@@ -55,9 +55,9 @@ Counters belong to the route across parents. Each replica can update them.
 
 - `status.wakeRequests` increases when a join finds the backend unavailable and wake is enabled. Each replica groups requests within 10 seconds, so the counter can lag. Java pings never count. Bedrock discovery counts only with `OnDiscovery`.
 - With `activityReportInterval`, `status.activity.reportSequence` advances as replicas report. Each replica advances `activeSequence` as soon as its first session counts, at each interval while it has counted sessions, and when its last counted session ends. These sequences measure change, not player totals.
-- A Java connection counts 60 seconds after its encryption response, and a Bedrock media session after 60 seconds. Held clients and voice traffic do not count. A replica that loses a route can still report sessions from before the change.
+- A Java connection counts once it stays open for 60 seconds after its encryption response, and a Bedrock media session once it lasts 60 seconds. Held clients and voice traffic do not count. A replica that loses a route can still report sessions from before the change.
 
-To decide that a world is idle, first check that `reportSequence` still advances within two report intervals. If `spec.parentRefs` names several Gateways, check **each Gateway** in `status.activity.gatewayReports`. An entry has a `namespace`, a `name` and the route-wide `reportSequence` at that Gateway’s last report. Listener sections on one Gateway share an entry. The list holds at most eight entries, and removed parents drop out on the next activity write.
+To decide that a world is idle, first check that `reportSequence` still advances within two report intervals. If `spec.parentRefs` names several Gateways, check **each Gateway** in `status.activity.gatewayReports`. An entry has a `namespace`, a `name` and the route-wide `reportSequence` at that Gateway's last report. Listener sections on one Gateway share an entry. The list holds at most eight entries, and removed parents drop out on the next activity write.
 
 Use your own clock and require every expected Gateway to have advanced within the last two intervals. With a missing or stale entry, activity is unknown, even if the route-wide sequence still advances. Start over when the route UID or parents change. Player activity itself is in the route-wide `activeSequence`.
 

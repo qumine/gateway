@@ -67,7 +67,7 @@ Gateway labels use fixed values. To find a specific route, use the logs or its K
 | `connections_total{result}` | Java connections, including status probes. Results are `proxied`, `unavailable`, `closed`, `no_route`, `malformed`, `refused` and `legacy_answered`. A TCP probe that sends nothing counts as `malformed` once admitted to handshake processing. `legacy_answered` covers legacy pings that Gateway answers itself, including those without a hostname. |
 | `java_handshakes_total{intent,result}` | One routing result per admitted Java connection. Intents are `status`, `login`, `transfer`, `legacy` (a server list ping before 1.7) and `unknown` (unreadable or invalid handshake). Joins from 1.3 to 1.6 count as `login`. Results match `connections_total` except for pre-handshake refusals. With [incoming PROXY v2](helm.md#incoming-proxy-v2), untrusted peers and missing or invalid headers count as intent `unknown` and result `malformed`. `proxied` means Gateway rechecked readiness and selected a backend. Replay and authentication can still fail. |
 | `backend_dial_duration_seconds{protocol}` | Classic histogram of TCP attempts to a ready Java endpoint (`java`) or Bedrock signaling endpoint (`bedrock`), including retries, failures and Java hold readiness probes. An empty endpoint list records no sample. Excludes UDP, voice, handshake replay and session time. |
-| `backend_dial_failures_total{protocol,reason}` | Failed attempts by `timeout`, `canceled` or `error` (other errors including refused connections). A successful retry can follow a failure. Use the dial histogram’s `_count` for all attempts. |
+| `backend_dial_failures_total{protocol,reason}` | Failed attempts by `timeout`, `canceled` or `error` (other errors including refused connections). A successful retry can follow a failure. Use the dial histogram's `_count` for all attempts. |
 | `route_ack_pending` | Route generations the elected writer has observed that not all replicas have acknowledged yet. Counts only routes in its current snapshot with a numeric version. Other replicas report zero. |
 | `route_ack_oldest_pending_seconds` | Time since the writer first observed the oldest pending generation, or zero when none are pending. A newer generation replaces the previous one. A leadership change restarts the clock. |
 | `route_ack_duration_seconds` | Classic histogram of the time from the writer first observing a generation until it confirms all live replicas applied it. Includes the initial Lease safety window and excludes the status write. Each writer records a generation once, including existing routes when it takes over. Generations that are still pending or were superseded record no sample. |
@@ -84,7 +84,7 @@ Gateway labels use fixed values. To find a specific route, use the logs or its K
 | `voice_subscriptions`, `voice_registrations`, `voice_flows` | Live bridge connections, advertised IDs and recent UDP flows. Each replica learns the same IDs, so don't sum registrations. |
 | `status_write_failures_total{kind}` | Failed activity writes (`counters`), status writes by the elected replica (`status`) or informer setup (`watch`). Retries count even when their log messages are suppressed. |
 
-Gateway also exposes the standard Go and process metrics and the status writer’s `workqueue_*` metrics with `name="status"`.
+Gateway also exposes the standard Go and process metrics and the status writer's `workqueue_*` metrics with `name="status"`.
 
 ## Dashboard and alerts
 

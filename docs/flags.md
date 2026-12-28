@@ -34,7 +34,7 @@ These flags configure `/gateway`, the process in the image. With Helm, add them 
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--bedrock-advertise-addresses` | (none) | Comma-separated public IPs for Bedrock. Supply up to 16 unique unicast addresses without zones. An empty list leaves the listener at `UnsupportedAddress`. Each occurrence replaces the list. |
-| `--bedrock-advertise-port` | 0 | Public UDP port in SDP answers for all Bedrock listeners and addresses. Set 1 through 65535 to override each listener’s port. Zero uses the listener port. |
+| `--bedrock-advertise-port` | 0 | Public UDP port in SDP answers for all Bedrock listeners and addresses. Set 1 through 65535 to override each listener's port. Zero uses the listener port. |
 | `--bedrock-join-wait-timeout` | 0s | Cap on route-requested waits for Bedrock readiness after wake. Zero disables waiting. Maximum 30s. |
 | `--bedrock-wake-policy` | OnJoin | `OnJoin` wakes on POST. `OnDiscovery` also wakes on GET. `Disabled` suppresses all Bedrock wakes. |
 | `--bedrock-tls-dir` | (none) | Directory with `tls.crt` and `tls.key` for HTTPS signaling, such as a mounted TLS Secret. |

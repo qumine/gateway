@@ -11,7 +11,7 @@
 
 ## Compatibility and rollout
 
-<!-- Describe any changes to host matching, draining, wake requests or existing connections. Write “None” if there is no rollout impact. -->
+<!-- Describe any changes to host matching, draining, wake requests or existing connections. Write "None" if there is no rollout impact. -->
 
 ## Checklist
 

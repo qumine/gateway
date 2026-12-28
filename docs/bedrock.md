@@ -8,7 +8,7 @@ Bedrock clients join over [NetherNet](https://mojang.github.io/bedrock-protocol-
 
 ## Native Bedrock
 
-Follow [Server’s native Bedrock guide](https://server.qumine.io/docs/bedrock/). Give the backend Service separately named TCP and UDP ports on 19132 that reach the same world. Setting both route ports to the same number marks the backend as Bedrock-only, so a parent without a section name cannot send it Java traffic.
+Follow [Server's native Bedrock guide](https://server.qumine.io/docs/bedrock/). Give the backend Service separately named TCP and UDP ports on 19132 that reach the same world. Setting both route ports to the same number marks the backend as Bedrock-only, so a parent without a section name cannot send it Java traffic.
 
 ```yaml
 apiVersion: gateway.qumine.io/v1alpha1

@@ -83,4 +83,4 @@ Follow the [DCO sign-off instructions](CONTRIBUTING.md#dco-sign-off). Only add a
 
 ## Finish
 
-Keep the [chart guide](docs/helm.md), [reference](docs/reference.md) and [Unreleased notes](CHANGELOG.md#unreleased) consistent with changed behavior. Check `git diff --check`. State the client protocol, route and backend readiness. For a routing change, include a case where another hostname or replica must keep working. Report checks that actually ran and anything still unverified.
+Keep the [chart guide](docs/helm.md), [reference](docs/reference.md) and [Unreleased notes](CHANGELOG.md#unreleased) consistent with changed behavior. Check `git diff --check`. State the client protocol, route and backend readiness. For a routing change, include a case where another hostname or replica must keep working. Report the checks you ran and anything still unverified.

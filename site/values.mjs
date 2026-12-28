@@ -65,7 +65,7 @@ export function valuesGuide(yaml) {
       const value = defaults.get(name);
       if (!defaults.delete(name)) throw new Error('Stale or duplicate Helm value: ' + name);
       const type = Array.isArray(value) ? 'list' : Number.isInteger(value) ? 'integer' : typeof value;
-      lines.push(`| \`${name}\` (${type}) | \`${JSON.stringify(value)}\` — ${help} |`);
+      lines.push(`| \`${name}\` (${type}) | \`${JSON.stringify(value)}\`. ${help} |`);
     }
   }
   if (defaults.size) throw new Error('Undocumented Helm values: ' + [...defaults.keys()]);

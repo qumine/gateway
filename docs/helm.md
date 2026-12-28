@@ -36,7 +36,7 @@ Sessions drain for 30 seconds by default. To extend this, use `extraArgs: ["--sh
 
 The Pod grace period is the preStop delay, plus the drain or the 10-second pending wake interval (whichever is longer), plus 10 seconds for Lease release and final activity writes. The minimum is 45 seconds. A 60-second drain with the default preStop delay gets 75 seconds.
 
-Upgrade every Pod before relying on [route programming status](status.md#replica-readiness) across replicas.
+Upgrade every Pod before relying on [route programming status](status.md#route-conditions) across replicas.
 
 ## Connect a Service
 

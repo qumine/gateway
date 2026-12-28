@@ -1,6 +1,6 @@
 # Reporting a security concern
 
-[Report a vulnerability privately on GitHub](https://github.com/qumine/gateway/security/advisories/new), or choose **Report a vulnerability** in the repository’s **Security** tab. Keep sensitive details out of public issues and pull requests.
+[Report a vulnerability privately on GitHub](https://github.com/qumine/gateway/security/advisories/new), or choose **Report a vulnerability** in the repository's **Security** tab. Keep sensitive details out of public issues and pull requests.
 
 ## What to include
 

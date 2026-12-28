@@ -8,7 +8,7 @@ A player can wait on the loading screen while a controller starts the world. Onc
 - Set `accepts-transfers=true` in the backend's `server.properties` and restart it if needed. Keep online authentication enabled.
 - **Automatic startup requires a controller** that watches `status.wakeRequests`, starts the right backend and clears any drain when it is ready. Gateway and the standalone Server chart cannot start a world. To test the hold without a controller, start the backend yourself.
 
-[QuMine Operator](https://operator.qumine.io/docs/gateway/) is such a controller. Configure the managed world's class and gateway exposure, and leave its routes to the Operator. It sets the hold while the world sleeps or starts, using the class's `startupTimeout` (up to **5m**). A world you stopped deliberately has no hold.
+[QuMine Operator](https://operator.qumine.io/docs/gateway/) can start worlds for you. Configure the managed world's class and gateway exposure, and leave its routes to the Operator. It sets the hold while the world sleeps or starts, using the class's `startupTimeout` (up to **5m**). A world you stopped deliberately has no hold.
 
 ## Configure a manual route
 
@@ -75,4 +75,4 @@ Players waiting for the same route and endpoints share one TCP check per replica
 
 ## Tested
 
-A vanilla 26.3 client with an offline account reached backend authentication after a transfer and displayed the timeout message, but did not reach authenticated play. Checks for 26.4 and 26.4.1 used client codecs and a fake backend. Test modded clients and Geyser yourself. See the [test evidence](maintainers/hold.md#tested).
+With an offline account, a vanilla 26.3 client reached backend authentication after a transfer, but not authenticated play. On a route that stayed unavailable, it displayed the timeout message. Checks for 26.4 and 26.4.1 used client codecs and a fake backend. Test modded clients and Geyser yourself. See the [test evidence](maintainers/hold.md#tested).
