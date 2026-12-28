@@ -20,7 +20,7 @@ A `gateway.qumine.io/v1alpha1` MinecraftRoute (`mcroute`) selects one backend Se
 
 For a MinecraftRoute you manage yourself, configure `spec.unavailable` as shown below. Gateway serves these responses without any change to the Server image.
 
-If QuMine Operator manages the route, use its class settings for sleeping, starting and stopped messages. Operator selects the messages for the current state and can overwrite direct edits to the route.
+If [QuMine Operator](https://operator.qumine.io/docs/gateway/#customize-lifecycle-messages) manages the route, use its class settings for sleeping, starting and stopped messages. Operator selects the messages for the current state and can overwrite direct edits to the route.
 
 - `motd` appears in the server list. Use up to two lines and 512 characters. Java supports § formatting.
 - `disconnectMessage` tells players when to retry. Use up to 512 characters. Both text fields allow newlines and reject other control characters.
@@ -63,7 +63,7 @@ On a shared port, the first accepted listener in spec order sets the protocol. A
 
 ## Hostname precedence
 
-1. Gateway reads the Java handshake before the first `?` or NUL, or the Bedrock signaling Host. It removes the port and trailing dot and lowercases the name. For Java 26.4 SRV redirects use the resolved target. Properties such as `_o` and `_id` never select routes.
+1. Gateway reads the address in the Java handshake before the first `?` or NUL, the login of [Minecraft 1.3 to 1.6](connections.md#minecraft-13-to-16), or the Bedrock signaling Host. It removes the port and trailing dot and lowercases the name. For Java 26.4 SRV redirects use the resolved target. Properties such as `_o` and `_id` never select routes.
 2. The most specific listener on the port wins even if it has no matching route. Listener and route hostnames must intersect. Exact matches win, followed by the longest wildcard suffix. `*.example.org` covers one or more extra labels and excludes the bare domain.
 3. For identical claims on a listener, the oldest creation timestamp wins, then namespace and name in ascending order. A whole-Gateway parent reports a conflict lost on any selected listener. See [status](status.md).
 

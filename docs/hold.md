@@ -10,7 +10,7 @@ Players waiting on the same route and ready endpoint set share a TCP check on ea
 - Enable `accepts-transfers=true` in the backend's `server.properties` and restart it if needed. Keep online authentication enabled. First verify a normal join while the server is ready.
 - **Automatic startup requires a controller** that watches `status.wakeRequests`, starts the right backend and clears any drain when ready. Gateway and the standalone Server chart alone cannot wake a world. Without a controller you can test the hold by starting the backend yourself.
 
-For **QuMine Operator**, configure the managed world's class and gateway exposure. The Operator sets the hold while the world sleeps or starts, using the class's `startupTimeout` (up to **5m**). A deliberately stopped server has no hold. Leave managed routes to the Operator.
+For [QuMine Operator](https://operator.qumine.io/docs/gateway/), configure the managed world's class and gateway exposure. The Operator sets the hold while the world sleeps or starts, using the class's `startupTimeout` (up to **5m**). A deliberately stopped server has no hold. Leave managed routes to the Operator.
 
 ## Configure a manual route
 
