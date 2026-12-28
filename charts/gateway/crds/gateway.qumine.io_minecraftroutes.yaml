@@ -341,7 +341,11 @@ spec:
                     == p2.sectionName))))
               proxyProtocol:
                 default: None
-                description: proxyProtocol sent to the backend. Defaults to None.
+                description: |-
+                  proxyProtocol selects the PROXY protocol header sent to the Java
+                  backend. With V2, the backend sees each client's address instead of
+                  the gateway's. It must expect the header, or every connection fails.
+                  Defaults to None, which sends no header.
                 enum:
                 - None
                 - V2
@@ -412,14 +416,17 @@ spec:
                     - message: holdTimeout must be positive and at most 10m
                       rule: duration(self) > duration('0s') && duration(self) <= duration('10m')
                   javaIcon:
-                    description: javaIcon is a 64x64 PNG data URI for modern Java
-                      status. Invalid images are omitted.
+                    description: |-
+                      javaIcon is the server icon shown to Java 1.7 and newer: a 64x64 PNG
+                      as a data:image/png;base64,... URI. The API rejects other formats and
+                      sizes. The gateway leaves out an image it cannot decode.
                     maxLength: 24598
                     pattern: ^data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABA[A-Za-z0-9+/]+={0,2}$
                     type: string
                   javaMaxPlayers:
-                    description: javaMaxPlayers is the capacity shown in modern Java
-                      status. Defaults to zero.
+                    description: |-
+                      javaMaxPlayers is the player limit shown to Java 1.7 and newer.
+                      Defaults to zero.
                     format: int32
                     minimum: 0
                     type: integer
@@ -511,10 +518,12 @@ spec:
                         one parent Gateway.
                       properties:
                         name:
+                          description: name of the Gateway.
                           maxLength: 253
                           minLength: 1
                           type: string
                         namespace:
+                          description: namespace of the Gateway.
                           maxLength: 63
                           minLength: 1
                           type: string

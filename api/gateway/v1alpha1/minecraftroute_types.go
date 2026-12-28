@@ -103,7 +103,10 @@ type MinecraftRouteSpec struct {
 	// +required
 	BackendRef BackendRef `json:"backendRef"`
 
-	// proxyProtocol sent to the backend. Defaults to None.
+	// proxyProtocol selects the PROXY protocol header sent to the Java
+	// backend. With V2, the backend sees each client's address instead of
+	// the gateway's. It must expect the header, or every connection fails.
+	// Defaults to None, which sends no header.
 	// +optional
 	// +kubebuilder:default=None
 	ProxyProtocol ProxyProtocol `json:"proxyProtocol,omitempty"`
@@ -192,13 +195,16 @@ type UnavailableResponse struct {
 	// +optional
 	StartupMessage Message `json:"startupMessage,omitempty"`
 
-	// javaIcon is a 64x64 PNG data URI for modern Java status. Invalid images are omitted.
+	// javaIcon is the server icon shown to Java 1.7 and newer: a 64x64 PNG
+	// as a data:image/png;base64,... URI. The API rejects other formats and
+	// sizes. The gateway leaves out an image it cannot decode.
 	// +optional
 	// +kubebuilder:validation:MaxLength=24598
 	// +kubebuilder:validation:Pattern="^data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABA[A-Za-z0-9+/]+={0,2}$"
 	JavaIcon string `json:"javaIcon,omitempty"`
 
-	// javaMaxPlayers is the capacity shown in modern Java status. Defaults to zero.
+	// javaMaxPlayers is the player limit shown to Java 1.7 and newer.
+	// Defaults to zero.
 	// +optional
 	// +kubebuilder:validation:Minimum=0
 	JavaMaxPlayers int32 `json:"javaMaxPlayers,omitempty"`
@@ -374,10 +380,12 @@ type RouteActivity struct {
 
 // GatewayReport identifies the last heartbeat for one parent Gateway.
 type GatewayReport struct {
+	// namespace of the Gateway.
 	// +required
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=63
 	Namespace string `json:"namespace"`
+	// name of the Gateway.
 	// +required
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=253

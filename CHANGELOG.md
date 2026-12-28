@@ -4,6 +4,10 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+### Changed
+
+- The MinecraftRoute CRD explains `proxyProtocol`, `javaIcon`, `javaMaxPlayers` and the entries in `gatewayReports` more clearly, for example in `kubectl explain`. Only descriptions change.
+
 ## 0.6.0 — 2026-12-27
 
 ### Added
